@@ -1,0 +1,590 @@
+package cn.wuhua.daybook;
+
+import android.accessibilityservice.*;
+import android.content.*;
+import android.graphics.*;
+import android.hardware.HardwareBuffer;
+import android.hardware.display.DisplayManager;
+import android.os.*;
+import android.util.SparseArray;
+import android.view.Display;
+import android.view.accessibility.*;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+import org.json.*;
+
+public final class DailyService extends AccessibilityService {
+  static volatile DailyService live;
+  final ExecutorService worker = Executors.newSingleThreadExecutor();
+  final Handler main = new Handler(Looper.getMainLooper());
+  final AtomicLong generation = new AtomicLong();
+  volatile boolean active;
+  volatile String foreground = "";
+  volatile long runId;
+  volatile String game;
+
+  final RunOverlay hud = new RunOverlay(this);
+  volatile JSONObject runningProfile;
+  volatile String heading = "", detail = "";
+  volatile boolean confirming, confirmed;
+  volatile long finishedUntil, focusEpoch;
+  volatile long frameEpoch;
+  volatile boolean destroyed;
+  int shotDisplay = -1;
+  volatile long frameUptime;
+  boolean streamFrame;
+  private long lastWindowRequest, lastDisplayRequest;
+  private int lastWindowId = -1, lastDisplayId = -1;
+  boolean useDisplayCapture;
+  private boolean refreshPending;
+  private final Runnable periodic =
+      new Runnable() {
+        public void run() {
+          if (destroyed) return;
+          refreshHud();
+          main.postDelayed(this, 1800);
+        }
+      };
+
+  @Override
+  protected void onServiceConnected() {
+    live = this;
+    destroyed = false;
+    main.removeCallbacks(periodic);
+    main.post(periodic);
+  }
+
+  @Override
+  public void onAccessibilityEvent(AccessibilityEvent e) {
+    if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        && e.getPackageName() != null) {
+      String pkg = e.getPackageName().toString();
+      if (!pkg.equals(getPackageName())
+          || !String.valueOf(e.getClassName()).startsWith("android.widget.")) {
+        if (active && foreground.equals(game) && !pkg.equals(game)) focusEpoch++;
+        foreground = pkg;
+      }
+    }
+    scheduleHud();
+  }
+
+  @Override
+  public void onInterrupt() {
+    stopWork();
+  }
+
+  @Override
+  public void onDestroy() {
+    destroyed = true;
+    stopWork();
+    main.removeCallbacks(periodic);
+    hud.remove();
+    live = null;
+    worker.shutdownNow();
+    super.onDestroy();
+  }
+
+  volatile int batchIndex, batchSize;
+
+  String batchPosition() {
+    return batchSize == 0 ? "" : "账号 " + batchIndex + "/" + batchSize + " · ";
+  }
+
+  boolean startWork(JSONObject p) {
+    return startQueue(java.util.Collections.singletonList(p), false);
+  }
+
+  boolean startBatch() {
+    return startQueue(new Store(this).batchProfiles(true), true);
+  }
+
+  private synchronized boolean startQueue(List<JSONObject> profiles, boolean batch) {
+    if (active || profiles.isEmpty()) return false;
+    JSONObject p = profiles.get(0);
+    batchSize = batch ? profiles.size() : 0;
+    batchIndex = 1;
+    active = true;
+    long token = generation.incrementAndGet();
+    runId = token;
+    game = p.optString("pkg");
+    runningProfile = p;
+    useDisplayCapture = false;
+    finishedUntil = 0;
+    confirming = false;
+    confirmed = false;
+    heading = "准备执行";
+    detail = "等待游戏窗口";
+    scheduleHud();
+    worker.execute(
+        () -> {
+          String end = "执行完成", message = "";
+          int finished = 0, review = 0;
+          try {
+            for (JSONObject profile : profiles) {
+              check(token);
+              String previousGame = game;
+              runningProfile = profile;
+              game = profile.optString("pkg");
+              batchIndex = finished + 1;
+              if (batch) {
+                Store.put(profile, "batchRun", true);
+                String number = Phones.mask(profile.optString("phone"));
+                Store.log(this, batchPosition() + number + " · 开始核对");
+                status(token, "核对当前账号", "等待游戏窗口");
+                if (!previousGame.equals(game) || finished == 0 && !inGame() && profile.optBoolean("launch", true)) {
+                  Intent open = getPackageManager().getLaunchIntentForPackage(game);
+                  if (open == null) throw new Exception("未安装此账号的游戏");
+                  check(token);
+                  startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+              }
+              Runner runner = new Runner(this, profile, token);
+              runner.run();
+              check(token);
+              end = runner.endTitle;
+              message = runner.endDetail;
+              finished++;
+              if (batch) {
+                if (!"执行完成".equals(end)) review++;
+                Store.log(this, batchPosition() + Phones.mask(profile.optString("phone")) + " · " + message);
+              }
+            }
+            if (batch) {
+              end = review == 0 ? "多账号日常完成" : "多账号日常结束 · 有项目待复核";
+              message = "已执行 " + finished + " 个账号，" + review + " 个有项目待复核";
+              Store.log(this, end + " · " + message);
+            }
+          } catch (Exception e) {
+            boolean cancelled = generation.get() != token;
+            end = cancelled ? "已停止" : "执行中止";
+            message =
+                cancelled
+                    ? "可从游戏内重新开始"
+                    : (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            if (batch) {
+              message = batchPosition() + Phones.mask(runningProfile.optString("phone")) + " · " + message
+                  + "（已执行 " + finished + "/" + profiles.size() + " 个账号）";
+              Store.log(this, end + " · " + message);
+            } else Store.log(this, cancelled ? "队列已停止" : "队列停止 · " + message);
+          } finally {
+            synchronized (this) {
+              batchSize = 0;
+              heading = end;
+              detail = message;
+              confirming = false;
+              finishedUntil = SystemClock.elapsedRealtime() + 8500;
+              active = false;
+            }
+            scheduleHud();
+          }
+        });
+    return true;
+  }
+
+  void stopWork() {
+    generation.incrementAndGet();
+  }
+
+  void check(long t) throws Exception {
+    if (generation.get() != t || Thread.currentThread().isInterrupted()) throw new Exception("已停止");
+  }
+
+  static final class GameWindow {
+    final int display, id;
+    final Rect bounds = new Rect();
+
+    GameWindow(int d, AccessibilityWindowInfo w) {
+      display = d;
+      id = w.getId();
+      w.getBoundsInScreen(bounds);
+    }
+  }
+
+  GameWindow window(String pkg) {
+    if (pkg == null || pkg.isEmpty()) return null;
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root != null && !pkg.contentEquals(String.valueOf(root.getPackageName()))) return null;
+    if (root == null && !pkg.equals(foreground)) return null;
+    int target = root == null ? -1 : root.getWindowId();
+    SparseArray<List<AccessibilityWindowInfo>> all = getWindowsOnAllDisplays();
+    for (int i = 0; i < all.size(); i++)
+      for (AccessibilityWindowInfo w : all.valueAt(i)) {
+        if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+        if (target >= 0) {
+          if (w.getId() == target) return new GameWindow(all.keyAt(i), w);
+        } else if (w.isActive() || w.isFocused()) {
+          AccessibilityNodeInfo n = w.getRoot();
+          if (n != null && pkg.contentEquals(String.valueOf(n.getPackageName())))
+            return new GameWindow(all.keyAt(i), w);
+        }
+      }
+    return null;
+  }
+
+  boolean inGame() {
+    return window(game) != null;
+  }
+
+  void backForAccount(long token) throws Exception {
+    guard(token);
+    GameWindow source = window(game);
+    if (source == null || source.display != shotDisplay || frameEpoch != focusEpoch) return;
+    // The Back key takes a different input path from a touchscreen gesture.
+    if (!performGlobalAction(GLOBAL_ACTION_BACK)) {
+      status(token, "核对当前账号", "系统返回未就绪，等待重试");
+      return;
+    }
+    android.content.pm.ResolveInfo launcher = getPackageManager().resolveActivity(
+        new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+    if (launcher == null || launcher.activityInfo == null) return;
+    for (int i = 0; i < 8; i++) {
+      pause(token, 150);
+      GameWindow desktop = window(launcher.activityInfo.packageName);
+      if (desktop == null || desktop.display != source.display) continue;
+      Intent open = getPackageManager().getLaunchIntentForPackage(game);
+      if (open != null) {
+        android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(source.display);
+        check(token);
+        startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options.toBundle());
+      }
+      break;
+    }
+  }
+
+  synchronized void scheduleHud() {
+    if (destroyed || refreshPending) return;
+    refreshPending = true;
+    main.postDelayed(
+        () -> {
+          synchronized (this) {
+            refreshPending = false;
+          }
+          if (!destroyed) refreshHud();
+        },
+        100);
+  }
+
+  void refreshHud() {
+    if (destroyed) return;
+    boolean showResult = finishedUntil > SystemClock.elapsedRealtime();
+    JSONObject p = active || showResult ? runningProfile : null;
+    if (p == null) {
+      Store s = new Store(this);
+      JSONArray profiles = s.profiles();
+      p = profiles.optJSONObject(s.selected(profiles));
+    }
+    GameWindow target = p == null ? null : window(p.optString("pkg"));
+    if (target == null) {
+      hud.remove();
+      return;
+    }
+    String identity = p.optBoolean("researchOnly") ? "当前游戏" : batchPosition() + Phones.mask(p.optString("phone"));
+    String subtitle = active || showResult ? identity + "   " + detail : "";
+    hud.show(target.display, p, active, active || showResult ? heading : "", subtitle, confirming);
+  }
+
+  void status(long token, String title, String line) {
+    if (generation.get() != token) return;
+    heading = title;
+    detail = line;
+    scheduleHud();
+  }
+
+  void confirmCurrent() {
+    if (confirming && active) {
+      confirmed = true;
+      confirming = false;
+      scheduleHud();
+    }
+  }
+
+  void requestConfirmation(long t) throws Exception {
+    check(t);
+    confirmed = false;
+    confirming = true;
+    status(t, "确认当前账号", "请核对左侧手机号");
+    while (!confirmed) {
+      check(t);
+      pause(t, 150);
+    }
+    guard(t);
+  }
+
+  void guard(long t) throws Exception {
+    check(t);
+    if (inGame()) return;
+    String oldHeading = heading, oldDetail = detail;
+    status(t, "已暂停", "等待返回游戏");
+    try {
+      while (!inGame()) {
+        check(t);
+        pause(t, 180);
+      }
+      focusEpoch++;
+    } finally {
+      status(t, oldHeading, oldDetail);
+    }
+  }
+
+  void pause(long t, long ms) throws Exception {
+    long end = SystemClock.elapsedRealtime() + ms;
+    while (SystemClock.elapsedRealtime() < end) {
+      check(t);
+      Thread.sleep(Math.min(100, Math.max(1, end - SystemClock.elapsedRealtime())));
+    }
+  }
+
+  Bitmap screenshot(long t) throws Exception {
+    guard(t);
+    while (true) {
+      guard(t);
+      GameWindow win = window(game);
+      if (win == null) { sleepForCapture(t); continue; }
+      Display d = getSystemService(DisplayManager.class).getDisplay(win.display);
+      if (d == null) { sleepForCapture(t); continue; }
+      Point size = new Point();
+      d.getRealSize(size);
+      boolean direct =
+          !useDisplayCapture
+              && Build.VERSION.SDK_INT >= 34
+              && win.bounds.left == 0
+              && win.bounds.top == 0
+              && Math.abs(win.bounds.width() - size.x) < 3
+              && Math.abs(win.bounds.height() - size.y) < 3;
+      long epoch = focusEpoch;
+      Bitmap b = null;
+      if (direct) {
+        try {
+          if (lastWindowId == win.id)
+            pause(t, lastWindowRequest + 340 - SystemClock.uptimeMillis());
+          lastWindowId = win.id;
+          lastWindowRequest = SystemClock.uptimeMillis();
+          b = capture(t, win, true);
+        } catch (TimeoutException e) {
+          check(t);
+          useDisplayCapture = true;
+          Store.log(this, "读取游戏窗口超时，改用游戏所在显示屏");
+          if (!inGame()) continue;
+        } catch (ExecutionException e) {
+          if (!inGame()) continue;
+          if (!(e.getCause() instanceof CaptureFailure)
+              || ((CaptureFailure) e.getCause()).code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
+            throw e;
+          sleepForCapture(t);
+        }
+        if (b != null && (b.getWidth() != size.x || b.getHeight() != size.y)) {
+          b.recycle();
+          b = null;
+          sleepForCapture(t);
+        }
+      }
+      if (b == null) {
+        try {
+          if (lastDisplayId == win.display)
+            pause(t, lastDisplayRequest + 340 - SystemClock.uptimeMillis());
+          lastDisplayId = win.display;
+          lastDisplayRequest = SystemClock.uptimeMillis();
+          b = capture(t, win, false);
+        } catch (TimeoutException e) {
+          check(t);
+          sleepForCapture(t);
+          continue;
+        } catch (ExecutionException e) {
+          if (!inGame()) continue;
+          if (e.getCause() instanceof CaptureFailure
+              && (((CaptureFailure) e.getCause()).code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
+                  || ((CaptureFailure) e.getCause()).code == ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY)) {
+            sleepForCapture(t);
+            continue;
+          }
+          throw e;
+        }
+      }
+      if (!inGame() || epoch != focusEpoch) {
+        b.recycle();
+        continue;
+      }
+      try {
+        check(t);
+      } catch (Exception e) {
+        b.recycle();
+        throw e;
+      }
+      frameEpoch = epoch;
+      streamFrame = false;
+      shotDisplay = win.display;
+      return b;
+    }
+  }
+
+  void sleepForCapture(long t) throws Exception {
+    pause(t, 170);
+  }
+
+  static final class CaptureFailure extends Exception {
+    final int code;
+
+    CaptureFailure(int n) {
+      super("无法读取游戏画面（系统代码 " + n + "）");
+      code = n;
+    }
+  }
+
+  Bitmap capture(long t, GameWindow win, boolean direct) throws Exception {
+    CompletableFuture<Bitmap> result = new CompletableFuture<>();
+    AtomicLong captured = new AtomicLong();
+    TakeScreenshotCallback cb =
+        new TakeScreenshotCallback() {
+          public void onSuccess(ScreenshotResult frame) {
+            try (HardwareBuffer buffer = frame.getHardwareBuffer()) {
+              Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, frame.getColorSpace());
+              if (hw == null) throw new IllegalStateException("游戏画面为空");
+              try {
+                Bitmap b = hw.copy(Bitmap.Config.ARGB_8888, !direct);
+                if (!direct) hud.mask(b, win.display);
+                captured.set(frame.getTimestamp());
+                if (!result.complete(b)) b.recycle();
+              } finally {
+                hw.recycle();
+              }
+            } catch (Throwable e) {
+              result.completeExceptionally(e);
+            }
+          }
+
+          public void onFailure(int code) {
+            result.completeExceptionally(new CaptureFailure(code));
+          }
+        };
+    Runnable capture =
+        () -> {
+          try {
+            check(t);
+            if (result.isDone()) return;
+            if (direct && Build.VERSION.SDK_INT >= 34)
+              takeScreenshotOfWindow(win.id, getMainExecutor(), cb);
+            else takeScreenshot(win.display, getMainExecutor(), cb);
+          } catch (Exception e) {
+            result.completeExceptionally(e);
+          }
+        };
+    if (direct) main.post(capture);
+    else
+      main.post(
+          () -> {
+            hud.displayCapture();
+            capture.run();
+          });
+    try {
+      Bitmap b = result.get(direct ? 850 : 3000, TimeUnit.MILLISECONDS);
+      frameUptime = captured.get();
+      return b;
+    } finally {
+      result.cancel(false);
+
+    }
+  }
+
+  static final class ScreenChanged extends Exception {
+    ScreenChanged() {
+      super("游戏窗口已切换，原点击已取消");
+    }
+  }
+
+  boolean gesture(
+      long t,
+      float x,
+      float y,
+      float endX,
+      float endY,
+      int duration,
+      boolean moving,
+      long recognized)
+      throws Exception {
+    long decision = SystemClock.uptimeMillis();
+    guard(t);
+    CompletableFuture<Boolean> f = new CompletableFuture<>();
+    boolean[] expired = {false};
+    Runnable dispatch =
+        () -> {
+          if (f.isDone()) return;
+          GameWindow current = window(game);
+          if (t != generation.get()
+              || current == null
+              || current.display != shotDisplay
+              || frameEpoch != focusEpoch) {
+            f.complete(false);
+            return;
+          }
+          Path path = new Path();
+          path.moveTo(x, y);
+          if (x != endX || y != endY) path.lineTo(endX, endY);
+          GestureDescription.StrokeDescription stroke =
+              new GestureDescription.StrokeDescription(path, 0, duration);
+          GestureDescription g =
+              new GestureDescription.Builder()
+                  .setDisplayId(current.display)
+                  .addStroke(stroke)
+                  .build();
+          long sent = SystemClock.uptimeMillis();
+          if (moving && sent - frameUptime >= 190) {
+            expired[0] = true;
+            f.complete(false);
+            return;
+          }
+          android.util.Log.d(
+              "DAYBOOK_TIMING",
+              "frame="
+                  + frameUptime
+                  + " decision="
+                  + decision
+                  + " send="
+                  + sent
+                  + " recognized="
+                  + recognized
+                  + " recognizeToDecision="
+                  + (recognized > 0 ? decision - recognized : -1)
+                  + " decisionToSend="
+                  + (sent - decision)
+                  + " moving="
+                  + moving
+                  + " stream="
+                  + streamFrame);
+          if (!dispatchGesture(
+              g,
+              new GestureResultCallback() {
+                public void onCompleted(GestureDescription d) {
+                  f.complete(true);
+                }
+
+                public void onCancelled(GestureDescription d) {
+                  f.complete(false);
+                }
+              },
+              main)) f.complete(false);
+        };
+    main.post(
+        () -> {
+          if (hud.overlaps(x, y, endX, endY)) {
+            hud.cover(true);
+            main.postDelayed(dispatch, 32);
+          } else dispatch.run();
+        });
+    try {
+      if (!f.get(4, TimeUnit.SECONDS)) {
+        if (expired[0]) return false;
+        guard(t);
+        throw new ScreenChanged();
+      }
+      return true;
+    } catch (TimeoutException e) {
+      throw new TimeoutException("游戏操作响应超时，请查看当前画面和执行记录");
+    } finally {
+      f.cancel(false);
+      main.post(() -> hud.cover(false));
+    }
+  }
+}

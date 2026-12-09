@@ -1,0 +1,4 @@
+<resources>
+  <string name="app_name">ok-whmx</string>
+  <string name="service_name">ok-whmx · 游戏画面操作</string>
+  <string name="service_help">在你启动任务后，读取指定游戏的画面，按当前账号的任务顺序点击。可以随时回到助手停止。</string></resources>

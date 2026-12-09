@@ -1,0 +1,1194 @@
+{
+  "taskTitlePrefix": {"threshold": 0.88, "dense": true, "roi": [70,14,139,58]},
+  "taskWeekChar": {"threshold": 0.91, "dense": true, "roi": [128,14,165,59]},
+  "taskDayChar": {"threshold": 0.91, "dense": true, "roi": [128,14,165,59]},
+  "taskProgressArrow": {"threshold": 0.88},
+  "taskLockedSmall": {"threshold": 0.86},
+  "taskLockedQuestion": {"threshold": 0.87},
+  "taskCardClaimed": {"threshold": 0.87},
+  "taskRowClaim": {"threshold": 0.89, "dense": true},
+  "signFocusCorner": {"threshold": 0.86, "dense": true, "roi": [89, 160, 653, 530]},
+  "loginExitPrompt": {"threshold": 0.89, "dense": true, "roi": [540, 275, 740, 355]},
+  "loginPosterClose": {"threshold": 0.81, "dense": true, "roi": [1080, 56, 1210, 166]},
+  "loginPosterFooter": {"threshold": 0.80, "dense": true, "roi": [141, 623, 386, 693]},
+  "tasksAllClaimed": {"threshold": 0.88, "dense": true, "roi": [591, 347, 1008, 432]},
+  "homeTasks": {
+    "threshold": 0.8,
+    "roi": [
+      1114,
+      618,
+      1250,
+      720
+    ]
+  },
+  "homeRecruit": {
+    "threshold": 0.8,
+    "roi": [
+      884,
+      520,
+      1096,
+      622
+    ]
+  },
+  "homeField": {
+    "threshold": 0.8,
+    "roi": [
+      888,
+      226,
+      1086,
+      360
+    ]
+  },
+  "homeGuild": {
+    "threshold": 0.8,
+    "roi": [
+      66,
+      600,
+      180,
+      720
+    ]
+  },
+  "homeGift": {
+    "threshold": 0.8,
+    "roi": [
+      852,
+      614,
+      996,
+      720
+    ]
+  },
+  "homeCompany": {
+    "threshold": 0.8,
+    "roi": [
+      1060,
+      386,
+      1268,
+      538
+    ]
+  },
+  "homeExec": {
+    "threshold": 0.8,
+    "roi": [
+      1068,
+      56,
+      1256,
+      272
+    ]
+  },
+  "homeEvent": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      196,
+      260,
+      306
+    ]
+  },
+  "homeNotice": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      596,
+      92,
+      720
+    ]
+  },
+  "signPanel": {
+    "threshold": 0.8,
+    "roi": [
+      840,
+      140,
+      1148,
+      274
+    ]
+  },
+  "signText": {
+    "threshold": 0.8,
+    "roi": [
+      702,
+      242,
+      870,
+      348
+    ]
+  },
+  "signClaim": {
+    "threshold": 0.8,
+    "roi": [
+      800,
+      294,
+      1054,
+      422
+    ]
+  },
+  "signX": {
+    "threshold": 0.8,
+    "roi": [
+      1142,
+      38,
+      1260,
+      164
+    ]
+  },
+  "loginEnter": {
+    "threshold": 0.8,
+    "roi": [
+      452,
+      380,
+      828,
+      486
+    ]
+  },
+  "loginWhite": {
+    "threshold": 0.8,
+    "roi": [
+      292,
+      384,
+      422,
+      494
+    ]
+  },
+  "fieldCard": {
+    "threshold": 0.8,
+    "roi": [
+      424,
+      390,
+      616,
+      538
+    ]
+  },
+  "fieldReady": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      588,
+      274,
+      718
+    ]
+  },
+  "fieldCollect": {
+    "threshold": 0.8,
+    "roi": [
+      524,
+      508,
+      740,
+      634
+    ]
+  },
+  "overview": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      0,
+      232,
+      92
+    ]
+  },
+  "rewards": {
+    "threshold": 0.8,
+    "roi": [
+      962,
+      216,
+      1124,
+      378
+    ]
+  },
+  "letter": {
+    "threshold": 0.8,
+    "roi": [
+      412,
+      90,
+      596,
+      258
+    ]
+  },
+  "tasksDaily": {
+    "threshold": 0.8,
+    "roi": [
+      20,
+      140,
+      260,
+      302
+    ]
+  },
+  "weekTab": {
+    "threshold": 0.8,
+    "roi": [
+      32,
+      308,
+      260,
+      466
+    ]
+  },
+  "giftProduct": {
+    "threshold": 0.8,
+    "roi": [
+      378,
+      132,
+      632,
+      250
+    ]
+  },
+  "guildScreen": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      0,
+      158,
+      88
+    ]
+  },
+  "teaScene": {
+    "threshold": 0.8,
+    "roi": [
+      2,
+      0,
+      172,
+      90
+    ]
+  },
+  "teaGame": {
+    "threshold": 0.8,
+    "roi": [
+      580,
+      146,
+      742,
+      306
+    ]
+  },
+  "teaDone": {
+    "threshold": 0.8,
+    "roi": [
+      536,
+      502,
+      744,
+      620
+    ]
+  },
+  "recruitCount": {
+    "threshold": 0.8,
+    "roi": [
+      500,
+      196,
+      774,
+      316
+    ]
+  },
+  "loginTitle": {
+    "threshold": 0.8,
+    "roi": [
+      416,
+      540,
+      850,
+      656
+    ]
+  },
+  "sweepDialog": {
+    "threshold": 0.8,
+    "roi": [
+      284,
+      118,
+      626,
+      262
+    ]
+  },
+  "catLetter": {
+    "threshold": 0.8,
+    "roi": [
+      672,
+      164,
+      860,
+      335
+    ]
+  },
+  "recruitResult": {
+    "threshold": 0.8,
+    "roi": [
+      144,
+      228,
+      300,
+      382
+    ]
+  },
+  "signHeading": {
+    "threshold": 0.8,
+    "roi": [
+      178,
+      76,
+      360,
+      198
+    ]
+  },
+  "signClaimed": {
+    "threshold": 0.8,
+    "roi": [
+      786,
+      290,
+      1078,
+      424
+    ]
+  },
+  "guildStamp": {
+    "threshold": 0.8,
+    "roi": [
+      964,
+      580,
+      1136,
+      678
+    ]
+  },
+  "teaConfirmPreview": {
+    "threshold": 0.8,
+    "roi": [
+      656,
+      392,
+      912,
+      510
+    ]
+  },
+  "rewardBlank": {
+    "threshold": 0.8,
+    "roi": [
+      1124,
+      230,
+      1238,
+      480
+    ]
+  },
+  "shopFree": {
+    "threshold": 0.8,
+    "roi": [
+      412,
+      470,
+      578,
+      594
+    ]
+  },
+  "shopBuy": {
+    "threshold": 0.8,
+    "roi": [
+      720,
+      472,
+      910,
+      596
+    ]
+  },
+  "cashStage": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      146,
+      220,
+      284
+    ]
+  },
+  "resourceCard": {
+    "threshold": 0.8,
+    "roi": [
+      1092,
+      586,
+      1280,
+      720
+    ]
+  },
+  "nextTalk": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      136,
+      132,
+      256
+    ]
+  },
+  "teaRoomMark": {
+    "threshold": 0.8,
+    "roi": [
+      4,
+      0,
+      166,
+      90
+    ]
+  },
+  "dailyMenu": {
+    "threshold": 0.8,
+    "roi": [
+      38,
+      138,
+      202,
+      260
+    ]
+  },
+  "loginDropdown": {
+    "threshold": 0.8,
+    "roi": [
+      830,
+      276,
+      938,
+      402
+    ]
+  },
+  "countOk": {
+    "threshold": 0.8,
+    "roi": [
+      670,
+      378,
+      868,
+      502
+    ]
+  },
+  "catSit": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "catJump": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "catRest": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "pawOffice": {
+    "threshold": 0.77,
+    "roi": [
+      180,
+      150,
+      1220,
+      580
+    ]
+  },
+  "pawWorkshop": {
+    "threshold": 0.77,
+    "roi": [
+      180,
+      150,
+      1220,
+      580
+    ]
+  },
+  "dialogTitle": {
+    "threshold": 0.8,
+    "roi": [
+      0,
+      0,
+      180,
+      86
+    ]
+  },
+  "dialogChoices": {
+    "threshold": 0.8,
+    "roi": [
+      840,
+      80,
+      984,
+      210
+    ]
+  },
+  "settledStage": {
+    "threshold": 0.8,
+    "roi": [
+      802,
+      42,
+      1128,
+      176
+    ]
+  },
+  "signTick": {
+    "threshold": 0.8,
+    "roi": [
+      472,
+      156,
+      590,
+      270
+    ]
+  },
+  "teaSlip": {
+    "threshold": 0.8,
+    "roi": [
+      656,
+      392,
+      912,
+      510
+    ]
+  },
+  "giftShopTitle": {"threshold": 0.85, "roi": [0, 0, 168, 73]},
+  "giftTabOn": {"threshold": 0.88, "roi": [437, 73, 828, 165]},
+  "giftTabOff": {"threshold": 0.87, "roi": [437, 73, 828, 165]},
+  "giftSupplyOn": {"threshold": 0.87, "roi": [3, 176, 253, 697]},
+  "giftDailyTitle": {"threshold": 0.9, "roi": [235, 397, 1277, 482]},
+  "giftSoldTitle": {"threshold": 0.86, "roi": [235, 397, 1277, 482]},
+  "giftSoldMark": {"threshold": 0.85},
+  "giftDetailsHeading": {"threshold": 0.85, "roi": [711, 149, 928, 228]},
+  "guildRewardTick": {"threshold": 0.80, "dense": true},
+  "guildPointLoot": {"threshold": 0.84, "roi": [325, 294, 573, 434]},
+  "guildSigned": {
+    "threshold": 0.8,
+    "roi": [
+      966,
+      604,
+      1100,
+      720
+    ]
+  },
+  "cup_恩施玉露": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe681a9e696bde78e89e99cb2"
+  },
+  "cup_酥油茶": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe985a5e6b2b9e88cb6"
+  },
+  "cup_武夷岩茶": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe6ada6e5a4b7e5b2a9e88cb6"
+  },
+  "cup_冰茶": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe586b0e88cb6"
+  },
+  "cup_珍珠奶茶": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe78f8de78fa0e5a5b6e88cb6"
+  },
+  "cup_大吉岭茶": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe5a4a7e59089e5b2ade88cb6"
+  },
+  "cup_紫阳毛尖": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe7b4abe998b3e6af9be5b096"
+  },
+  "cup_碧螺春": {
+    "threshold": 0.8,
+    "roi": [
+      98,
+      364,
+      1280,
+      550
+    ],
+    "file": "tea_6375705fe7a2a7e89ebae698a5"
+  },
+  "catOffice": {
+    "threshold": 0.88
+  },
+  "catSide": {
+    "threshold": 0.88
+  },
+  "catMuseum": {
+    "threshold": 0.88
+  },
+  "catTea": {
+    "threshold": 0.88
+  },
+  "catShelf": {
+    "threshold": 0.88
+  },
+  "catSitMirror": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "catRestMirror": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "catJumpMirror": {
+    "threshold": 0.77,
+    "roi": [
+      0,
+      44,
+      1280,
+      720
+    ]
+  },
+  "ks_cha": {
+    "threshold": 0.79,
+    "roi": [
+      988,
+      29,
+      1276,
+      154
+    ]
+  },
+  "tc_cha": {
+    "threshold": 0.79
+  },
+  "shyl": {
+    "threshold": 0.79, "dense": true, "roi": [4, 82, 239, 292]
+  },
+  "hd2": {
+    "threshold": 0.79,
+    "roi": [
+      1015,
+      430,
+      1236,
+      529
+    ]
+  },
+  "qizhezhengji": {
+    "threshold": 0.79
+  },
+  "quanbuqueren": {
+    "threshold": 0.79
+  },
+  "tiaoguochouka": {
+    "threshold": 0.79,
+    "roi": [
+      1148,
+      14,
+      1258,
+      84
+    ]
+  },
+  "kaishizhengji": {
+    "threshold": 0.79
+  },
+  "jiahao2": {
+    "threshold": 0.79,
+    "roi": [
+      727,
+      313,
+      821,
+      389
+    ]
+  },
+  "duigou": {
+    "threshold": 0.79,
+    "roi": [
+      456,
+      380,
+      896,
+      700
+    ]
+  },
+  "duigou1": {
+    "threshold": 0.79,
+    "roi": [
+      651,
+      370,
+      870,
+      481
+    ]
+  },
+  "paiqiangongsi": {
+    "threshold": 0.79
+  },
+  "shouquziyuan": {
+    "threshold": 0.79
+  },
+  "huoquganying": {
+    "threshold": 0.79
+  },
+  "bangongshi": {
+    "threshold": 0.79
+  },
+  "dianjitoubi": {
+    "threshold": 0.79
+  },
+  "chashi_rukou": {
+    "threshold": 0.79
+  },
+  "tea_0": {
+    "threshold": 0.79,
+    "roi": [
+      597,
+      152,
+      728,
+      277
+    ]
+  },
+  "tea_max": {
+    "threshold": 0.79
+  },
+  "tea_queren": {
+    "threshold": 0.79
+  },
+  "tea_queren2": {
+    "threshold": 0.79
+  },
+  "tea_qipao": {
+    "threshold": 0.79
+  },
+  "tea_yaoqing": {
+    "threshold": 0.79
+  },
+  "chashi_tuichu": {
+    "threshold": 0.79
+  },
+  "cha_tanchuang": {
+    "threshold": 0.79
+  },
+  "cha_x_big": {
+    "threshold": 0.79
+  },
+  "cha_x_checkin": {
+    "threshold": 0.79
+  },
+  "cha_x": {
+    "threshold": 0.79,
+    "roi": [
+      600,
+      20,
+      720,
+      130
+    ]
+  },
+  "qd_cha": {
+    "threshold": 0.79,
+    "roi": [
+      714,
+      6,
+      1275,
+      386
+    ]
+  },
+  "qiehuanzhanghao": {
+    "threshold": 0.79
+  },
+  "shangting": {
+    "threshold": 0.79
+  },
+  "libao": {
+    "threshold": 0.79
+  },
+  "xunshibuji": {
+    "threshold": 0.79
+  },
+  "mianfei": {
+    "threshold": 0.79
+  },
+  "goumai": {
+    "threshold": 0.79
+  },
+  "hanghui_main": {
+    "threshold": 0.79
+  },
+  "hanghui_fanhui": {
+    "threshold": 0.79,
+    "roi": [
+      0,
+      0,
+      217,
+      59
+    ]
+  },
+  "yanxun": {
+    "threshold": 0.79,
+    "roi": [
+      865,
+      199,
+      1078,
+      359
+    ]
+  },
+  "tongshikechengwaiqin": {
+    "threshold": 0.79
+  },
+  "lingqu_waiqin": {
+    "threshold": 0.79
+  },
+  "lingqu_waiqin2": {
+    "threshold": 0.79
+  },
+  "tongyiwaiqin": {
+    "threshold": 0.79
+  },
+  "querenwaiqin": {
+    "threshold": 0.79
+  },
+  "renwu": {
+    "threshold": 0.79
+  },
+  "quanbulingqu": {
+    "threshold": 0.79
+  },
+  "zhouchangrenwu": {
+    "threshold": 0.79
+  },
+  "zhuye": {
+    "threshold": 0.79,
+    "roi": [
+      203,
+      10,
+      277,
+      59
+    ]
+  },
+  "zhuye1": {
+    "threshold": 0.79,
+    "roi": [
+      2,
+      2,
+      317,
+      73
+    ]
+  },
+  "zhuye2": {
+    "threshold": 0.79,
+    "roi": [
+      190,
+      8,
+      285,
+      65
+    ]
+  },
+  "zhixing": {
+    "threshold": 0.79,
+    "roi": [
+      1075,
+      65,
+      1260,
+      263
+    ]
+  },
+  "daditu": {
+    "threshold": 0.79,
+    "roi": [
+      1,
+      485,
+      251,
+      720
+    ]
+  },
+  "ziyuan": {
+    "threshold": 0.79,
+    "roi": [
+      528,
+      236,
+      1126,
+      483
+    ]
+  },
+  "sy_yx": {
+    "threshold": 0.79
+  },
+  "yx_ksxl": {
+    "threshold": 0.79
+  },
+  "st": {
+    "threshold": 0.79
+  },
+  "sutong": {
+    "threshold": 0.79
+  },
+  "sutong_dialog": {
+    "threshold": 0.79
+  },
+  "sutong_ok": {
+    "threshold": 0.79
+  },
+  "sutong_plus": {
+    "threshold": 0.79
+  },
+  "sutong_minus": {
+    "threshold": 0.79
+  },
+  "zd_jia": {
+    "threshold": 0.79
+  },
+  "zd_qr": {
+    "threshold": 0.79,
+    "roi": [
+      1093,
+      541,
+      1245,
+      653
+    ]
+  },
+  "tea_chaqipao": {
+    "threshold": 0.79
+  },
+  "tea_jia": {
+    "threshold": 0.79
+  },
+  "tea_bubble": {
+    "threshold": 0.79
+  },
+  "tea_invite": {
+    "threshold": 0.79
+  },
+  "pinming_tuichu": {
+    "threshold": 0.79
+  },
+  "tuichupaiqiangongsi": {
+    "threshold": 0.79
+  },
+  "tuichubangongshi": {
+    "threshold": 0.79
+  },
+  "wancheng": {
+    "threshold": 0.79
+  },
+  "yiwujigoumai": {
+    "threshold": 0.79,
+    "roi": [
+      188,
+      62,
+      259,
+      113
+    ]
+  },
+  "queueNext": {
+    "threshold": 0.8,
+    "roi": [
+      1120,
+      245,
+      1250,
+      477
+    ]
+  },
+  "queuePrev": {
+    "threshold": 0.8,
+    "roi": [
+      269,
+      289,
+      387,
+      428
+    ]
+  },
+  "slotEmpty": {
+    "threshold": 0.8,
+    "roi": [
+      280,
+      239,
+      1263,
+      429
+    ]
+  },
+  "slotRunning": {
+    "threshold": 0.8,
+    "roi": [
+      290,
+      466,
+      1266,
+      576
+    ]
+  },
+  "slotReady": {
+    "threshold": 0.8,
+    "roi": [
+      290,
+      466,
+      1266,
+      576
+    ]
+  },
+  "catLetterOk": {
+    "threshold": 0.8,
+    "roi": [
+      720,
+      407,
+      931,
+      575
+    ]
+  },
+  "queuePrevReady": {
+    "threshold": 0.8,
+    "roi": [
+      270,
+      287,
+      386,
+      428
+    ]
+  },
+  "loginSavedRows": {
+    "threshold": 0.9,
+    "roi": [
+      832,
+      348,
+      892,
+      412
+    ]
+  },
+  "loginSdkHeader": {
+    "threshold": 0.89,
+    "roi": [
+      565,
+      180,
+      710,
+      278
+    ]
+  },
+  "profileMonthSign": {
+    "threshold": 0.85,
+    "roi": [578, 133, 672, 202]
+  },
+  "profileUserCenter": {
+    "threshold": 0.81,
+    "roi": [
+      331,
+      659,
+      441,
+      699
+    ]
+  },
+  "profileHome": {
+    "threshold": 0.81,
+    "roi": [
+      210,
+      11,
+      264,
+      57
+    ]
+  },
+  "sdkUserTitle": {
+    "threshold": 0.81,
+    "roi": [
+      566,
+      160,
+      714,
+      215
+    ]
+  },
+  "sdkSwitchRow": {
+    "threshold": 0.81,
+    "roi": [
+      395,
+      458,
+      547,
+      516
+    ]
+  },
+  "sdkCloseAccount": {
+    "threshold": 0.81,
+    "roi": [
+      906,
+      144,
+      950,
+      186
+    ]
+  },
+  "eventPage": {"threshold": 0.86, "roi": [28, 8, 200, 61]},
+  "homeWarehouseLabel": {"threshold": 0.87, "roi": [984, 645, 1116, 705]},
+  "homeTaskLabel": {"threshold": 0.87, "roi": [1138, 640, 1232, 706]},
+  "officeRoomLight": {"threshold": 0.93, "dense": true, "roi": [65, 8, 169, 61]},
+  "officeRoomTitle": {"dense": true, "threshold": 0.91, "roi": [65, 8, 169, 60]},
+  "workshopRoomTitle": {"threshold": 0.91, "roi": [65, 8, 169, 60]},
+  "stockHome": {"threshold": 0.91, "roi": [206, 4, 270, 58]},
+  "stockCoinDialog": {"threshold": 0.91, "roi": [350, 299, 490, 395]},
+  "readHomeRoster": {"threshold": 0.8, "roi": [935, 64, 1102, 239]},
+  "readHomeNotice": {"threshold": 0.77, "roi": [0, 610, 95, 717]},
+  "readEventBack": {"threshold": 0.78, "dense": true, "roi": [18, 9, 84, 61]},
+  "readRewardTab": {"threshold": 0.83, "roi": [976, 533, 1030, 584]},
+  "readRewardTabDim": {"threshold": 0.85, "roi": [976, 533, 1030, 584]},
+  "homeCompanyRed": {"threshold": 0.87, "roi": [1070, 412, 1260, 490]},
+  "fieldDispatch": {"threshold": 0.87, "roi": [65, 600, 270, 685]},
+  "fieldTimeLabel": {"threshold": 0.83, "dense": true, "roi": [150, 68, 355, 430]},
+  "branchShanheLabel": {"threshold": 0.81, "dense": true, "roi": [972, 354, 1267, 559]},
+  "fieldMapTitle": {"threshold": 0.82, "dense": true, "roi": [62, 4, 207, 66]},
+  "sweepNoticeYes": {"threshold": 0.89, "dense": true, "roi": [665, 355, 894, 516]},
+  "sweepNoticeNo": {"threshold": 0.88, "dense": true, "roi": [384, 355, 620, 516]},
+  "sweepPreviewNo": {"threshold": 0.90, "dense": true, "roi": [586, 374, 733, 472]},
+  "sweepFinish": {"threshold": 0.85, "roi": [1025, 580, 1236, 698]},
+  "doorTitle0": {"threshold": 0.89, "dense": true},
+  "doorClear0": {"threshold": 0.91, "dense": true},
+  "doorTitle1": {"threshold": 0.89, "dense": true},
+  "doorClear1": {"threshold": 0.91, "dense": true},
+  "doorTitle2": {"threshold": 0.89, "dense": true},
+  "doorClear2": {"threshold": 0.91, "dense": true},
+  "doorTitle3": {"threshold": 0.89, "dense": true},
+  "doorClear3": {"threshold": 0.91, "dense": true},
+  "doorPrint0": {"threshold": 0.82, "dense": true},
+  "doorPrint1": {"threshold": 0.82, "dense": true},
+  "doorPrint2": {"threshold": 0.82, "dense": true},
+  "companyMachineTitle": {"threshold": 0.84, "dense": true},
+  "teaRoomOther": {"threshold": 0.84, "dense": true},
+  "recruitTicket": {"threshold": 0.84, "dense": true, "roi": [652,5,711,55]},
+  "teaUsedAllBright": {"threshold": 0.94, "dense": true, "roi": [435,106,915,357]},
+  "teaUsedAll": {"threshold": 0.95, "dense": true, "roi": [435, 106, 915, 357]},
+  "teaMaxQuantity": {"threshold": 0.88, "dense": true},
+  "teaAnswerBadge": {"threshold": 0.89, "roi": [843,95,964,645]},
+  "teaRoomShelf": {"threshold": 0.89, "roi": [111,207,263,339]},
+  "senseButton": {"threshold": 0.86, "dense": true, "roi": [943,580,1081,708]},
+  "senseResultTitle": {"threshold": 0.86, "dense": true, "roi": [515,65,704,139]},
+  "senseWeeklyLabel": {"threshold": 0.89, "dense": true, "roi": [421,124,625,169]},
+  "supplyButton": {"threshold": 0.86, "dense": true, "roi": [1069,577,1279,714]},
+  "teaGreen0": {"threshold": 0.83, "dense": true, "roi": [486, 142, 859, 339]},
+  "teaGreen1": {"threshold": 0.83, "dense": true, "roi": [486, 142, 859, 339]},
+  "teaGreen2": {"threshold": 0.83, "dense": true, "roi": [486, 142, 859, 339]},
+  "teaGreen3": {"threshold": 0.83, "dense": true, "roi": [486, 142, 859, 339]},
+  "recruitTicketLit": {"threshold": 0.87, "dense": true, "roi": [652,5,711,55]},
+  "recruitNoTickets": {"threshold": 0.975, "dense": true, "roi": [729,17,750,41]},
+  "resonanceKiosk": {
+    "threshold": 0.84,
+    "roi": [0, 150, 1280, 406]
+  },
+  "homeEnergyIcon": {"threshold": 0.84, "dense": true, "roi": [997,185,1195,378]},
+  "prepEnergyIcon": {"threshold": 0.82, "dense": true, "roi": [1060,6,1178,55]},
+  "resonanceFront": {"threshold": 0.925, "dense": true, "roi": [0,300,1280,545]},
+  "resonanceGarden": {"threshold": 0.93, "dense": true, "roi": [0,250,1280,500]},
+  "machineKioskFace": {"threshold": 0.85},
+  "machineInfoTitle": {"threshold": 0.92, "roi": [944,78,1184,144]},
+  "machineInfoConfirm": {"threshold": 0.92, "roi": [970,617,1145,669]},
+  "machineShelfDefault": {"threshold": 0.91, "dense": true},
+  "machineShelfShift": {"threshold": 0.91, "dense": true},
+  "machineRemainingOne": {"threshold": 0.92, "dense": true, "roi": [992,552,1015,577]},
+  "catOfficeView": {"threshold": 0.8, "roi": [4, 54, 1276, 108]},
+  "catHallView": {"threshold": 0.8, "roi": [4, 133, 1276, 204]},
+  "recruitCountCancel": {"threshold": 0.85, "roi": [475,408,548,469]}
+}
