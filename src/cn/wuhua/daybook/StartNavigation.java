@@ -11,16 +11,28 @@ final class StartNavigation {
   private String previous = "";
   private int attempts;
   private long next;
+  private boolean gameRoot;
 
   void reset() {
     previous = "";
     attempts = 0;
     next = 0;
+    gameRoot = false;
+  }
+
+  void atGameRoot() {
+    reset();
+    gameRoot = true;
   }
 
   void leave(Runner r) throws Exception {
     Point home = r.first(Runner.TOP, "@profileHome", "@zhuye", "@zhuye1", "@zhuye2", "@stockHome");
     Point back = r.tpl("readEventBack");
+    if (gameRoot && home == null && back == null) {
+      r.progress("已取消退出，等待识别登录页或主页");
+      return;
+    }
+    gameRoot = false;
     List<Ocr.Word> heading = r.v.words(HEADING);
     String name = heading.isEmpty() ? "" : heading.get(0).text.trim();
     if (back == null && home == null)
@@ -36,7 +48,7 @@ final class StartNavigation {
     if (home == null && back == null) {
       List<Ocr.Word> words = r.v.words(Runner.ALL);
       if ((words.isEmpty() && !hasScene(r.v.pixels))
-          || r.first(Runner.ALL, "加载中", "正在加载", "正在连接", "正在登录") != null) {
+          || r.first(Runner.ALL, "加载中", "正在加载", "正在连接", "正在登录", "获取服务器配置") != null) {
         r.progress("等待游戏画面加载");
         return;
       }

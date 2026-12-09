@@ -46,7 +46,21 @@ class Runner {
 
   void shot() throws Exception {
     sleep(Math.max(0, nextRead - SystemClock.elapsedRealtime()));
-    v.frame(svc.screenshot(token));
+    String previous = svc.detail;
+    Bitmap frame = captureFrame();
+    boolean rotating = frame.getWidth() < frame.getHeight();
+    if (rotating) progress("等待游戏切换到横屏");
+    while (frame.getWidth() < frame.getHeight()) {
+      frame.recycle();
+      sleep(300);
+      frame = captureFrame();
+    }
+    v.frame(frame);
+    if (rotating) progress(previous);
+  }
+
+  Bitmap captureFrame() throws Exception {
+    return svc.screenshot(token);
   }
 
   void touch(Point pt) throws Exception {
@@ -54,6 +68,15 @@ class Runner {
     svc.gesture(
         token, v.sx(pt.x), v.sy(pt.y), v.sx(pt.x), v.sy(pt.y), 42, false, v.recognizedAt);
     nextRead = SystemClock.elapsedRealtime() + 120;
+  }
+
+  boolean tapCat(CatFinder finder, Point cat) throws Exception {
+    if (cat == null) return false;
+    v.recognized();
+    float x = v.sx(cat.x), y = v.sy(cat.y);
+    if (!svc.gesture(token, x, y, x, y, 34, true, v.recognizedAt)) return false;
+    finder.tapped(cat);
+    return true;
   }
 
   void back() throws Exception {
@@ -75,7 +98,8 @@ class Runner {
   }
 
   Point tpl(String name) throws Exception {
-    return v.match(name, null);
+    Point themed = HomeMenu.button(v, name);
+    return themed != null ? themed : v.match(name, null);
   }
 
   boolean has(String name) throws Exception {
@@ -257,6 +281,8 @@ class Runner {
   }
 
   boolean homeScreen() throws Exception {
+    if (HomeMenu.preview(v) || LoginNotice.exitPrompt(this)) return false;
+    if (HomeMenu.field(v) != null) return true;
     if (has("homeWarehouseLabel") && has("homeTaskLabel")) return true;
     if (has("homeTasks") && (has("homeRecruit") || has("homeField"))) return true;
     Rect nav = new Rect(696, 627, 1278, 717);
@@ -304,6 +330,11 @@ class Runner {
       watch();
       if (arrived != null && arrived.read() != null) return;
       if (loginNotice.handle(this)) continue;
+      if (HomeMenu.preview(v)) {
+        navigate(new Point(55, 32));
+        sleep(550);
+        continue;
+      }
       if (RecruitPicker.cancelIfOpen(this)) continue;
       if (senseResult()) {
         leaveSenseResult();
@@ -410,7 +441,11 @@ class Runner {
   }
 
   boolean loginBox() throws Exception {
-    return has("loginEnter") || exact("进入游戏", MODAL) != null;
+    return has("loginEnter") || exact("进入游戏", new Rect(350, 335, 930, 525)) != null;
+  }
+
+  boolean loginTitle() throws Exception {
+    return has("loginTitle") || txt("点击任意处进入游戏", new Rect(230, 450, 1050, 710)) != null;
   }
 
   void saveEventReport(String result) {

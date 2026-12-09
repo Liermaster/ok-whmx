@@ -171,6 +171,10 @@ final class CatFinder {
 
   boolean coveredSites() { return sites.covered(); }
 
+  Point shelfCat(int[] pixels) {
+    return sites.shelfCat(pixels, SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
+  }
+
   void resetView() {
     sites.resetView();
     if (deskJump != null) deskJump.reset();
@@ -213,6 +217,8 @@ final class CatFinder {
   Point locate(int[] pixels, long stamp) {
     long now = SystemClock.uptimeMillis();
     Point reject = now - tappedTime < 450 ? tapped : null;
+    Point shelf = sites.shelfCat(pixels, reject);
+    if (shelf != null) { last = null; return shelf; }
     if (deskJump != null) {
       Point hopping = deskJump.locate(pixels, stamp, reject);
       if (deskJump.matched) { last = null; return hopping; }

@@ -9,22 +9,47 @@ import android.os.SystemClock;
 final class LoginNotice {
   private static final Rect FOOTER = new Rect(140, 620, 420, 699);
   private static final Rect EXIT_TEXT = new Rect(452, 263, 830, 364);
+  private static final Rect BULLETIN_HEADER = new Rect(255, 55, 1001, 161);
+  private static final String EXIT_ACTION = "取消退出游戏";
   private long retryAfter;
   private String last = "";
+
+  static boolean exitPrompt(Runner r) throws Exception {
+    return r.has("loginExitPrompt") || (r.has("sweepNoticeYes") && r.txt("是否退出游戏", EXIT_TEXT) != null);
+  }
+
+  boolean atExitPrompt() {
+    return EXIT_ACTION.equals(last);
+  }
 
   boolean handle(Runner r) throws Exception {
     Point button = null;
     String action = "";
-    if (r.has("loginExitPrompt") || (r.has("sweepNoticeYes") && r.txt("是否退出游戏", EXIT_TEXT) != null)) {
+    if (r.has("loginConfigLoading") || r.v.viewW > r.v.viewH * 2 && r.has("loginConfigWide")) {
+      last = "";
+      r.progress("等待游戏获取服务器配置");
+      return true;
+    }
+    if (exitPrompt(r)) {
       // The left cross cancels. The red check on the right would close the game.
       button = r.tpl("sweepNoticeNo");
-      action = "取消退出游戏";
+      action = EXIT_ACTION;
     } else {
       Point close = r.tpl("loginPosterClose");
       if (close != null && lit(r.v.pixels, close)
           && (r.has("loginPosterFooter") || r.first(FOOTER, "登录不再提示", "今日不再提示") != null)) {
         action = "关闭登录活动公告";
         if (r.p.optBoolean("popups", true)) button = close;
+      } else {
+        Point cross = r.tpl("bulletinClose");
+        boolean header = r.has("bulletinTabs") && r.has("bulletinNews");
+        if (!header && cross != null) {
+          header = r.first(BULLETIN_HEADER, "活动公告", "冬谷资讯", "系统公告") != null;
+        }
+        if (header) {
+          action = "关闭游戏更新公告";
+          if (cross != null && r.p.optBoolean("popups", true)) button = cross;
+        }
       }
     }
     if (action.isEmpty()) {

@@ -223,7 +223,7 @@ final class PhoneGate {
         listOpen = false,
         accountPage = false;
     int homeVisits = 0, centerMiss = 0;
-    long accountUntil = 0;
+    long accountUntil = 0, nextTitleTap = 0;
     while (true) {
       r.watch();
       if (r.successReward()) {
@@ -233,6 +233,14 @@ final class PhoneGate {
         continue;
       }
       if (r.loginNotice.handle(r)) {
+        if (r.loginNotice.atExitPrompt()) navigation.atGameRoot();
+        else navigation.reset();
+        continue;
+      }
+      if (HomeMenu.preview(r.v)) {
+        r.progress("离开同僚预览，返回后核对账号");
+        r.navigate(new Point(55, 32));
+        r.sleep(550);
         navigation.reset();
         continue;
       }
@@ -366,6 +374,19 @@ final class PhoneGate {
         listOpen = true;
         continue;
       }
+      if (r.loginTitle()) {
+        if (!login) throw new Exception("当前在游戏登录页，请手动登录或开启自动登录");
+        r.progress("进入游戏，等待登录窗口或主页");
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now >= nextTitleTap) {
+          // The title accepts a tap anywhere. Keep clear of the agreement links
+          // just beneath the prompt even when the device changes its viewport.
+          r.xy(640, 405);
+          nextTitleTap = now + 2200;
+        }
+        r.sleep(500);
+        continue;
+      }
       if (r.homeScreen()) {
         if (loginPhoneSubmitted && otherNickname(nickname(r.v))) loginPhoneSubmitted = false;
         if (loginPhoneSubmitted && !switched) {
@@ -393,19 +414,7 @@ final class PhoneGate {
         accountPage = true;
         continue;
       }
-      if (r.p.optBoolean("popups", true)) {
-        if (r.first(new Rect(240, 45, 1084, 156), "活动公告", "系统公告", "冬谷资讯") != null) {
-          r.xy(1176, 96);
-          continue;
-        }
-        if (r.closeNotice()) continue;
-      }
-      if (r.has("loginTitle") || r.txt("点击任意处进入游戏", new Rect(230, 450, 1050, 710)) != null) {
-        if (!login) throw new Exception("当前在游戏登录页，请手动登录或开启自动登录");
-        r.xy(640, 594);
-        r.sleep(800);
-        continue;
-      }
+      if (r.p.optBoolean("popups", true) && r.closeNotice()) continue;
       if (accountPage) {
         if (boundPhone()) {
           r.home();

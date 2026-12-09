@@ -5,7 +5,12 @@ final class CatPan {
   private static final int COLS = 148, ROWS = 10;
   private final int[] before = new int[COLS * ROWS], after = new int[COLS * ROWS];
   private boolean pending, moved;
-  private int direction = 1, stationary, advances, passes;
+  private final boolean workshop;
+  private int direction, stationary, advances, passes;
+  CatPan(boolean workshop, int visit) {
+    this.workshop = workshop;
+    direction = workshop && visit % 2 == 0 ? -1 : 1;
+  }
   private int peekDirection, peeksLeft;
   private boolean peekTried, checkingPeek, retryPeek;
 
@@ -58,7 +63,8 @@ final class CatPan {
       if (bestGain >= 5) {
         if (bestShift < 0) leftVotes++;
         else rightVotes++;
-        if (Math.max(leftVotes, rightVotes) >= 5) { moved = true; return; }
+        int votes = workshop ? (direction > 0 ? leftVotes : rightVotes) : Math.max(leftVotes, rightVotes);
+        if (votes >= 5) { moved = true; return; }
       }
     }
   }
@@ -90,7 +96,7 @@ final class CatPan {
     }
     // Retry a missed drag on a different track before reversing at an apparent boundary.
     // A long animated panorama must also eventually be searched in the other direction.
-    if (stationary >= 2 || advances >= 9) {
+    if (stationary >= 2 || advances >= (workshop && passes == 0 ? 3 : 9)) {
       passes++;
       direction = -direction;
       stationary = 0;

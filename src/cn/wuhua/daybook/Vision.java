@@ -44,7 +44,7 @@ final class Vision {
       left = 0;
       viewW = b.getWidth();
     }
-    if (top > 2 && !blackBars(b, 0, top)) {
+    if (top > 2 && !blackBars(b, 0, top) && !decoratedLetterbox(b, top)) {
       top = 0;
       viewH = b.getHeight();
     }
@@ -74,6 +74,52 @@ final class Vision {
         if (Color.red(z) > 18 || Color.green(z) > 18 || Color.blue(z) > 18) return false;
       }
     return true;
+  }
+
+  // Some tablets draw a dark patterned mat above and below the 16:9 game.
+  // Require a mostly neutral mat and a horizontal seam on both sides.
+  private static boolean decoratedLetterbox(Bitmap b, int margin) {
+    int w = b.getWidth(), h = b.getHeight();
+    if (margin < 10) return false;
+    int span = Math.max(2, Math.round(w / 640f));
+    int weakestSeam = 40, strongestSeam = 0;
+    for (int side = 0; side < 2; side++) {
+      int neutral = 0, outerNeutral = 0;
+      for (int row = 1; row <= 2; row++) {
+        int y = margin * row / 3;
+        for (int col = 1; col <= 40; col++) {
+          int p = b.getPixel(w * col / 41, side == 0 ? y : h - 1 - y);
+          int hi = Math.max(Color.red(p), Math.max(Color.green(p), Color.blue(p)));
+          int lo = Math.min(Color.red(p), Math.min(Color.green(p), Color.blue(p)));
+          if (hi < 62 && hi - lo < 15) {
+            neutral++;
+            if (col <= 12 || col >= 29) outerNeutral++;
+          }
+        }
+      }
+      // The assistant's status panel may cover the middle of the upper mat.
+      if (neutral < 58 && outerNeutral < 38) return false;
+      int widest = 0;
+      for (int y = Math.max(span, margin - 3 * span); y <= margin + 3 * span; y++) {
+        int edges = 0, strong = 0;
+        int center = side == 0 ? y : h - 1 - y;
+        for (int col = 1; col <= 40; col++) {
+          int x = w * col / 41;
+          int a = b.getPixel(x, center - span), z = b.getPixel(x, center + span);
+          int delta = Math.max(Math.abs(Color.red(a) - Color.red(z)),
+              Math.max(Math.abs(Color.green(a) - Color.green(z)), Math.abs(Color.blue(a) - Color.blue(z))));
+          if (delta >= 6) edges++;
+          if (delta >= 12) strong++;
+        }
+        widest = Math.max(widest, edges);
+        strongestSeam = Math.max(strongestSeam, strong);
+      }
+      weakestSeam = Math.min(weakestSeam, widest);
+    }
+    // Dark title artwork can merge into part of the bottom mat. Require a
+    // wider high-contrast boundary opposite it when accepting a shorter seam.
+    return (weakestSeam >= 20 && strongestSeam >= 17)
+        || (weakestSeam >= 12 && strongestSeam >= 25);
   }
 
   float sx(int x) {

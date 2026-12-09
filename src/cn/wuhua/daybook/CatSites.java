@@ -13,6 +13,7 @@ import org.json.JSONArray;
 final class CatSites {
   private static final int WIDTH = 1280;
   private final ArrayList<Pose> poses = new ArrayList<>();
+  private final ArrayList<Pose> workshopShelf = new ArrayList<>();
   private int next, row;
   private boolean covered;
   private Pose tracked;
@@ -76,6 +77,7 @@ final class CatSites {
       JSONArray entry=all.getJSONArray(i);
       if (!room.equals(entry.getString(0))) continue;
       String file=entry.getString(2);
+      boolean shelf = "工01".equals(entry.getString(1)) || "工02".equals(entry.getString(1));
       try (InputStream in=c.getAssets().open("cat-sites/"+file)) {
         Bitmap original=BitmapFactory.decodeStream(in), scene=null;
         if(entry.optBoolean(3)) try(InputStream context=c.getAssets().open("cat-sites/scene-"+file)){
@@ -83,7 +85,18 @@ final class CatSites {
         }
         for(int k=0;k<sizes.length;k++){
           Bitmap image=scaled(original,sizes[k]), landmark=scene==null?null:scaled(scene,sizes[k]);
-          if(image.getWidth()>=9 && image.getHeight()>=6) scales.get(k).add(new Pose(image,landmark,scene!=null));
+          if(image.getWidth()>=9 && image.getHeight()>=6) {
+            Pose pose = new Pose(image,landmark,scene!=null);
+            scales.get(k).add(pose);
+            if (shelf && landmark != null) {
+              // Near the left edge the room may clip the outer part of the spotlight.
+              // Keep the cabinet immediately around the partial head for verification.
+              int w = Math.min(landmark.getWidth(), image.getWidth()*2+1);
+              Bitmap cabinet = Bitmap.createBitmap(landmark, (landmark.getWidth()-w)/2, 0, w, landmark.getHeight());
+              workshopShelf.add(new Pose(image, cabinet, true));
+              if (cabinet!=landmark) cabinet.recycle();
+            } else if (shelf) workshopShelf.add(pose);
+          }
           if(image!=original) image.recycle();
           if(landmark!=null && landmark!=scene) landmark.recycle();
         }
@@ -99,6 +112,28 @@ final class CatSites {
   }
   void resetView(){next=0;row=0;covered=false;tracked=null;last=null;}
   boolean covered(){return covered || poses.isEmpty();}
+
+  // Both left-cabinet poses show a burgundy ear near the upper left of the head.
+  // Find that color in the shelf band, then verify the whole pose at that scale.
+  Point shelfCat(int[] pixels, Point reject) {
+    if (workshopShelf.isEmpty()) return null;
+    for (int y=52; y<420; y++) for (int x=0; x<WIDTH; x++) {
+      int c=pixels[y*WIDTH+x], red=c>>16&255, green=c>>8&255, blue=c&255;
+      if (red<62 || red>200 || red-green<24 || blue-green<2 || red-blue<8) continue;
+      for (int i=0; i<workshopShelf.size(); i++) {
+        Pose pose=workshopShelf.get(i);
+        int w=pose.patch.w, h=pose.patch.h, left=x-w/4, top=y-h/4;
+        int cx=left+w/2, cy=top+h/2;
+        if (left<0 || left+w>WIDTH || top<0 || top+h>720) continue;
+        if (reject!=null && Math.abs(cx-reject.x)<20 && Math.abs(cy-reject.y)<17) continue;
+        if (pose.needsLandmark && (cx-pose.landmark.w/2<0 || cx-pose.landmark.w/2+pose.landmark.w>WIDTH
+            || cy-pose.landmark.h/2<0 || cy-pose.landmark.h/2+pose.landmark.h>720)) continue;
+        if (pose.anchors(pixels,top*WIDTH+left) && pose.matches(pixels,left,top))
+          return new Point(cx,cy);
+      }
+    }
+    return null;
+  }
 
   private void advancePose(){row=0;if(++next==poses.size()){next=0;covered=true;}}
 

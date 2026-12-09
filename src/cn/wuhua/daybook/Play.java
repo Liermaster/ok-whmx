@@ -392,6 +392,7 @@ final class Play {
     FastCapture verified = null;
     long verifiedEpoch = -1;
     int[] emptySweeps = new int[rooms.length];
+    int workshopVisits = 0;
     search: while (count < 3) {
       r.progress("查看四个门牌 · 已抓 " + count + " 只");
       CompanyDoors doors;
@@ -438,6 +439,7 @@ final class Play {
       Point entry = doors.entry[room];
       r.navigate(entry);
       CatFinder finder = finders[room];
+      finder.resetView();
       boolean inRoom = false;
       long nextEntry = SystemClock.elapsedRealtime() + 1800;
       while (!inRoom) {
@@ -458,13 +460,18 @@ final class Play {
           nextEntry = SystemClock.elapsedRealtime() + 1800;
         }
       }
-      r.log("抓猫 · 已进入" + rooms[room] + "，定位猫身");
-      CatPan pan = room <= 2 ? new CatPan() : null;
+      boolean workshop = room == 1;
+      // Inspect the very frame that confirmed entry, before HUD updates or stream validation.
+      boolean entryTap = workshop && r.tapCat(finder, finder.shelfCat(v.pixels));
+      r.log("抓猫 · 已进入" + rooms[room] + (entryTap ? "，已点到左柜猫" : "，定位猫身"));
+      CatPan pan = room <= 2 ? new CatPan(workshop, workshop ? workshopVisits++ : 0) : null;
+      boolean quickSweep = workshop && emptySweeps[room] == 0;
       boolean hit = false;
       int preferredWait = emptySweeps[room] == 0 ? 60 : 90;
       for (int side = 0; !hit; side++) {
         CatLookout lookout = CatLookout.applies(room) ? new CatLookout(room) : null;
         int dwellSeconds = lookout != null && side > 0 ? 3 : preferredWait;
+        if (quickSweep) dwellSeconds = side == 0 ? 8 : 3;
         if (side > 0) {
           r.watch();
           if (catReward()) { hit = true; break; }
@@ -485,8 +492,10 @@ final class Play {
           }
           if (pan != null) pan.drag(r, rooms[room]);
         }
-        finder.resetView();
-        if (side > 0) r.shot();
+        if (side > 0) {
+          finder.resetView();
+          r.shot();
+        }
         if (!fast && feed != null) {
           FastCapture.Frame shared = feed.next(-1, 0);
           if (shared != null) {
@@ -513,13 +522,14 @@ final class Play {
         int nextUpdate = 10;
         long nextRoomCheck = SystemClock.uptimeMillis() + 4000;
         boolean roomReady = true;
-        boolean awaitingLetter = false;
+        boolean awaitingLetter = side == 0 && entryTap;
+        if (awaitingLetter) r.progress(rooms[room] + " · 已点到左柜猫，等待感谢信");
         long nextLetterCheck = 0;
         boolean firstFrame = true;
         do {
           r.svc.check(r.token);
           if (epoch != r.svc.focusEpoch) throw new DailyService.ScreenChanged();
-          boolean reuse = firstFrame && SystemClock.uptimeMillis() - r.svc.frameUptime < 110;
+          boolean reuse = firstFrame && !awaitingLetter && SystemClock.uptimeMillis() - r.svc.frameUptime < 110;
           firstFrame = false;
           if (!reuse && (!fast || !sharedCatFrame(feed, r.svc.frameUptime, 65))) r.shot();
           if (!roomReady || SystemClock.uptimeMillis() >= nextRoomCheck) {
@@ -544,7 +554,6 @@ final class Play {
           // While a tap is pending the next frame may already be the letter or a moving cat.
           if (awaitingLetter && r.has("catLetter") && catReward()) { hit = true; break; }
           Point cat = finder.locate(v.pixels, r.svc.frameUptime);
-          v.recognized();
           if (cat == null) {
             if (!awaitingLetter && lookout != null && !r.has("catLetter")) {
               if (lookout.prepare(r, finder, side == 0)) {
@@ -572,25 +581,17 @@ final class Play {
             continue;
           }
           observation.frame(r.svc.frameUptime);
-          if (!r.svc.gesture(
-              r.token,
-              v.sx(cat.x),
-              v.sy(cat.y),
-              v.sx(cat.x),
-              v.sy(cat.y),
-              34,
-              true,
-              v.recognizedAt)) continue;
-          finder.tapped(cat);
+          if (!r.tapCat(finder, cat)) continue;
           if (!awaitingLetter) {
             awaitingLetter = true;
             r.progress(rooms[room] + " · 等待结算，重新定位猫身");
             observation.waitForNextAppearance(dwellSeconds);
           }
         } while (!hit && (!observation.complete()
-            || ((lookout == null || side == 0) && !finder.coveredSites())));
+            || (!quickSweep && (lookout == null || side == 0) && !finder.coveredSites())));
       }
       emptySweeps[room] = 0;
+      if (workshop) workshopVisits = 0;
       r.log("抓猫 · " + rooms[room] + "第 " + (++count) + " 次结算");
       r.openPage("公司总览", () -> inCatRoom(room, rooms[room]) ? new Point(60, 32) : null,
           () -> r.companyOverview() ? new Point() : null);

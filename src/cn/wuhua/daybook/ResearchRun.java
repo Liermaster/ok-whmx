@@ -422,6 +422,7 @@ final class ResearchRun {
 
   void recover() throws Exception {
     if (now() - lastPageAt < 1500 || now() < loadingUntil) return;
+    if (r.loginNotice.handle(r)) return;
     Rect middle = new Rect(300, 171, 1000, 540);
     Point confirm = r.first(middle, "=确认", "=确定");
     if (confirm != null && r.first(middle, "自动战斗", "自动作战", "开启托管") != null) {
@@ -431,7 +432,11 @@ final class ResearchRun {
     if (r.first(middle, "战斗失败", "作战失败", "研学失败") != null) throw new Exception("游戏显示本场失败，研学已停止");
     if (r.homeScreen()) {
       if (roundUnderway) throw new Exception("本轮已离开研学并返回主页，已停止");
-      if (s.has("homeEntry")) tapRef("从主页进入博物研学", "homeEntry");
+      Point themed = HomeMenu.button(r.v, "homeResearch");
+      if (themed != null) {
+        r.progress("从主页进入博物研学");
+        r.navigate(themed);
+      } else if (s.has("homeEntry")) tapRef("从主页进入博物研学", "homeEntry");
       else {
         Point entry = r.first(new Rect(1020, 260, 1278, 453), "博物研学", "研学", "博物");
         if (entry == null) throw new Exception("主页上未找到博物研学入口");
@@ -439,7 +444,7 @@ final class ResearchRun {
       }
       return;
     }
-    if (r.loginBox()) {
+    if (r.loginBox() || r.loginTitle()) {
       if (roundUnderway) throw new Exception("本轮中途返回登录，已停止");
       r.stage("自动研学", "等待登录进入游戏");
       new PhoneGate(r).verify();
@@ -458,8 +463,8 @@ final class ResearchRun {
         false,
         false,
         () ->
-            s.page() != Page.UNKNOWN || r.loginBox() || now() - began > 7000 ? new Point() : null);
-    if (s.page() == Page.UNKNOWN && !r.homeScreen() && !r.loginBox() && now() - began > 6900) {
+            s.page() != Page.UNKNOWN || r.loginBox() || r.loginTitle() || now() - began > 7000 ? new Point() : null);
+    if (s.page() == Page.UNKNOWN && !r.homeScreen() && !r.loginBox() && !r.loginTitle() && now() - began > 6900) {
       Point cancel = r.first(middle, "取消退出", "取消离开", "取消");
       if (cancel != null) r.touch(cancel);
       else {
