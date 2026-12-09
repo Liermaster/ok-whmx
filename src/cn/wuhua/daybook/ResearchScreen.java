@@ -177,7 +177,7 @@ final class ResearchScreen {
     if (has("award")) return Page.AWARD;
     if (has("join")) return Page.JOIN;
     if (has("swapPick")) return Page.SWAP_PICK;
-    if (has("swapPage") && (has("swapPlus") || has("swapDone"))) return Page.SWAP;
+    if (has("swapPage") && (has("swapPlus") || has("swapDone") || has("swapLeave"))) return Page.SWAP;
     if (has("eventAction")) {
       if (has("rest")) return Page.REST;
       if (has("repair")) return Page.REPAIR;

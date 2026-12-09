@@ -14,6 +14,9 @@ final class ResearchExchange {
   final Map<Long, List<Card>> knownRows = new HashMap<>();
   int proposed = -1;
   boolean reviewed, complete;
+  private int openTries, leaveTries;
+  private boolean submitted;
+  private long nextComparisonTap;
 
   ResearchExchange(ResearchRun run) throws Exception {
     this.run = run;
@@ -22,6 +25,13 @@ final class ResearchExchange {
   }
 
   void reset() {
+    openTries = leaveTries = 0;
+    submitted = false;
+    nextComparisonTap = 0;
+    clearInventory();
+  }
+
+  private void clearInventory() {
     seen.clear();
     knownRows.clear();
     reviewed = false;
@@ -86,23 +96,37 @@ final class ResearchExchange {
   }
 
   void comparison() throws Exception {
-    if (reviewed && proposed < 0) {
-      run.action("放弃交换，保留现有奇策", 807, 568);
-      return;
+    if (run.now() < nextComparisonTap) return;
+    boolean empty = run.s.has("swapPlus");
+    if (!submitted && leaveTries == 0 && !(reviewed && proposed < 0)) {
+      if (empty || !reviewed) {
+        if (openTries < 2) {
+          openTries++;
+          waitForTransition(openTries == 1 ? 1400 : 2000);
+          if (empty && openTries == 1) run.tapRef("查看可交换的已有奇策", "swapPlus");
+          else run.action("点开旧奇策卡位，核对交换列表", 570, 245);
+          return;
+        }
+        r.log("等价交换 · 两次打开列表未成功，保留已有奇策");
+      } else if (run.s.has("swapDone")) {
+        int old = titles.at(570, 305), incoming = titles.at(1029, 305);
+        if (improves(old, incoming)) {
+          submitted = true;
+          waitForTransition(2400);
+          run.tapRef("交换「" + titles.names[old] + "」取得「" + titles.names[incoming] + "」", "swapDone");
+          return;
+        }
+      }
     }
-    if (run.s.has("swapPlus")) {
-      reset();
-      run.tapRef("查看可交换的已有奇策", "swapPlus");
-      return;
-    }
-    if (!reviewed) {
-      run.action("重新核对所有可交换奇策", 570, 245);
-      return;
-    }
-    int old = titles.at(570, 305), incoming = titles.at(1029, 305);
-    if (improves(old, incoming)) {
-      run.tapRef("交换「" + titles.names[old] + "」取得「" + titles.names[incoming] + "」", "swapDone");
-    } else run.action("放弃交换，保留现有奇策", 807, 568);
+    if (++leaveTries > 3) throw new Exception("未能从交换页返回地图，请检查游戏中的放弃按钮");
+    waitForTransition(1800);
+    if (run.s.has("swapLeave")) run.tapRef("放弃交换，保留现有奇策", "swapLeave");
+    else r.progress("等待交换页显示放弃按钮");
+  }
+
+  private void waitForTransition(long delay) {
+    nextComparisonTap = run.now() + delay;
+    run.loadingUntil = Math.max(run.loadingUntil, nextComparisonTap + 1800);
   }
 
   private long rowKey() {
@@ -243,7 +267,9 @@ final class ResearchExchange {
   }
 
   void pick() throws Exception {
-    reset();
+    clearInventory();
+    nextComparisonTap = 0;
+    leaveTries = 0;
     r.progress("查看交换列表最左侧");
     List<Card> page = traverse(viewport(), false, -1);
     r.progress("向右检查可交换奇策");

@@ -92,6 +92,7 @@ final class ResearchRun {
         if (page != Page.ROSTER) rosterSubmitted = false;
 
         if (page == Page.MAP) {
+          exchange.reset();
           if (joinSubmitted && importSlot >= 4) {
             importedMembers = Math.max(importedMembers, importSlot + 1);
             joinSubmitted = false;
@@ -111,7 +112,7 @@ final class ResearchRun {
         r.sleep(330);
         continue;
       }
-      if (page != Page.BATTLE && page != Page.UNKNOWN && page != Page.MAP && attempts++ >= 9)
+      if (page != Page.BATTLE && page != Page.UNKNOWN && page != Page.MAP && page != Page.SWAP && attempts++ >= 9)
         throw new Exception("页面未响应 · " + r.svc.detail);
       switch (page) {
         case GUIDE:
@@ -212,7 +213,6 @@ final class ResearchRun {
           join();
           break;
         case EXCHANGE:
-          exchange.reset();
           action("打开等价交换", 1042, 517);
           break;
         case SWAP:
