@@ -2,6 +2,8 @@
 
 《物华弥新》简体中文版的本机日常助手，提供日常队列和独立的自动研学。每次执行一个账号的队列。账号和任务设置保存在设备上，游戏画面通过本机中文 OCR 和图像模板识别。
 
+[直接下载最新版 APK（Android 14 及以上）](https://github.com/Liermaster/ok-whmx/releases/latest/download/ok-whmx.apk) · [查看版本记录](https://github.com/Liermaster/ok-whmx/releases)
+
 ## 系统与主界面皮肤
 
 支持 **Android 14 及以上版本**。运行时请保持游戏横屏、亮屏，并开启「ok-whmx · 游戏画面操作」无障碍服务。
