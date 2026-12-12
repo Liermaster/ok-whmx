@@ -3,7 +3,6 @@ package cn.wuhua.daybook;
 import static cn.wuhua.daybook.ResearchScreen.Page;
 
 import android.graphics.*;
-import android.os.SystemClock;
 import java.util.*;
 
 final class ResearchRun {
@@ -13,10 +12,13 @@ final class ResearchRun {
   final ResearchRoster roster;
   final ResearchExchange exchange;
   final String[] team;
-  boolean normalChecked, directionChecked, initialReady, rosterSubmitted, ending, lineupChecked;
+  boolean directionChecked, initialReady, rosterSubmitted, ending, lineupChecked;
   int lastShortage, importedMembers = 4;
   boolean roundUnderway, enteredDirection, finalNode, finalBattleSettled;
   boolean firstNodePending;
+  boolean seenResearch;
+  int homeEntryTries;
+  String entryStage = "研学入口";
   boolean joinSubmitted;
   int importSlot = -1, step, passes, attempts;
   long lastPageAt, battleSeen, lastAutoTap, loadingUntil, nextEntryTap;
@@ -33,6 +35,16 @@ final class ResearchRun {
   }
 
   String run() throws Exception {
+    r.researchViewport = new ResearchViewport(s);
+    try {
+      return runRound();
+    } finally {
+      r.researchViewport.close();
+      r.researchViewport = null;
+    }
+  }
+
+  private String runRound() throws Exception {
     r.stage("自动研学", "识别当前游戏位置");
     r.log("自动研学 · 金银纪行 · 普通 · 破军");
     while (true) {
@@ -85,10 +97,18 @@ final class ResearchRun {
       }
       if (page != last) {
         last = page;
+        if (page != Page.UNKNOWN) seenResearch = true;
         attempts = 0;
         passes = 0;
         lastPageAt = now();
         android.util.Log.d("WHMX_RESEARCH", "page=" + page + " step=" + step);
+        if (step == 0) {
+          String name = entryPageName(page);
+          if (name != null && !name.equals(entryStage)) {
+            entryStage = name;
+            r.log("自动研学 · 已进入" + name);
+          }
+        }
         if (page != Page.ROSTER) rosterSubmitted = false;
 
         if (page == Page.MAP) {
@@ -123,30 +143,13 @@ final class ResearchRun {
           break;
         case BOSSES:
           initialReady = false;
-          normalChecked = false;
           directionChecked = false;
           step = 0;
           importSlot = -1;
           tapRef("选择中间首领猼訑", "bossList");
           break;
         case BOSS:
-          if (!s.has("bossName")) action("返回首领选择", 1245, 113);
-          else if (!normalChecked
-              && !s.has("normal")
-              && !s.line(new Rect(835, 181, 1064, 228)).contains("普通")) {
-            action("选择普通难度", 326, 289);
-          } else {
-            normalChecked = true;
-            boolean empty = s.emptyBossSlot();
-            if (!initialReady || empty) {
-              if (initialReady && ++lineupRetries > 2) throw new Exception("游戏未保存初始四人编队");
-              initialReady = false;
-              action("设置初始四位器者", 886, 456);
-            } else {
-              directionChecked = true;
-              action("打开辅助效果方向", 1010, 566);
-            }
-          }
+          configureBoss();
           break;
         case ROSTER:
           if (rosterSubmitted) {
@@ -262,6 +265,32 @@ final class ResearchRun {
     }
   }
 
+  void configureBoss() throws Exception {
+    if (!s.targetBoss()) {
+      action("返回首领选择", 1245, 113);
+      return;
+    }
+    ResearchScreen.Difficulty difficulty = s.bossDifficulty();
+    if (difficulty == ResearchScreen.Difficulty.UNKNOWN) {
+      r.progress("等待首领难度选项显示完整");
+      return;
+    }
+    if (difficulty == ResearchScreen.Difficulty.OTHER) {
+      directionChecked = false;
+      initialReady = false;
+      tapRef("选择普通难度", "bossDifficulty");
+      return;
+    }
+    if (!initialReady || s.emptyBossSlot()) {
+      if (initialReady && ++lineupRetries > 2) throw new Exception("游戏未保存初始四人编队");
+      initialReady = false;
+      tapRef("设置初始四位器者", "bossSlots");
+      return;
+    }
+    directionChecked = true;
+    action("打开辅助效果方向", 1010, 566);
+  }
+
   void prepareBattle() throws Exception {
     if (!s.has("prepareStart")) throw new Exception("未认出战前准备的开始键");
     if (!lineupChecked) {
@@ -293,24 +322,45 @@ final class ResearchRun {
   }
 
   void researchEntry(Page page) throws Exception {
-    Point entry = s.entryButton(page);
     if (now() - lastPageAt > 25000)
       throw new Exception(page == Page.HUB ? "金银纪行入口未就绪，已停留在当前页" : "主题入口未就绪，已停留在当前页");
+    if (now() < nextEntryTap) return;
+    if (page == Page.THEME) {
+      Point gold = s.goldTheme();
+      if (gold == null) { r.progress("等待金银纪行主题卡片"); return; }
+      if (!s.goldSelected(gold)) {
+        action("选择金银纪行", gold.x, gold.y);
+        nextEntryTap = now() + 1300;
+        loadingUntil = now() + 9500;
+        return;
+      }
+    }
+    Point entry = s.entryButton(page);
     if (entry == null) {
       r.progress(page == Page.HUB ? "等待研学启程或继续研学按钮" : "等待进入主题按钮");
       return;
     }
-    if (now() < nextEntryTap) return;
-    boolean selecting = page == Page.THEME && !s.goldSelected();
-    if (selecting) action("选择金银纪行", 144, 310);
-    else action(page == Page.HUB ? "从金银纪行进入研学" : "进入金银纪行", entry.x, entry.y);
+    action(page == Page.HUB ? "从金银纪行进入研学" : "进入金银纪行", entry.x, entry.y);
     // The previous screen remains visible while the destination slides into place.
-    nextEntryTap = now() + (selecting ? 1300 : 3200);
+    nextEntryTap = now() + 3200;
     loadingUntil = now() + 9500;
   }
 
   long now() {
-    return SystemClock.elapsedRealtime();
+    return r.elapsed();
+  }
+
+  private static String entryPageName(Page page) {
+    switch (page) {
+      case THEME: return "主题选择";
+      case HUB: return "金银纪行大厅";
+      case BOSSES: return "首领列表";
+      case BOSS: return "首领设置";
+      case ROSTER: return "器者编队";
+      case DIRECTION: return "辅助效果方向";
+      case MAP: return "研学地图";
+      default: return null;
+    }
   }
 
   void action(String label, int x, int y) throws Exception {
@@ -432,6 +482,7 @@ final class ResearchRun {
     if (r.first(middle, "战斗失败", "作战失败", "研学失败") != null) throw new Exception("游戏显示本场失败，研学已停止");
     if (r.homeScreen()) {
       if (roundUnderway) throw new Exception("本轮已离开研学并返回主页，已停止");
+      if (homeEntryTries >= 3) throw new Exception("已三次从主页进入博物研学，最后确认：" + entryStage);
       Point themed = HomeMenu.button(r.v, "homeResearch");
       if (themed != null) {
         r.progress("从主页进入博物研学");
@@ -442,6 +493,10 @@ final class ResearchRun {
         if (entry == null) throw new Exception("主页上未找到博物研学入口");
         r.touch(entry);
       }
+      homeEntryTries++;
+      r.log("自动研学 · 从主页打开博物研学，第 " + homeEntryTries + " 次");
+      lastPageAt = now();
+      loadingUntil = now() + 5000;
       return;
     }
     if (r.loginBox() || r.loginTitle()) {
@@ -453,26 +508,30 @@ final class ResearchRun {
     // Give a battle cutscene or a loading screen time to resolve. Never dismiss a result on a
     // timer.
     if (battleSeen > 0 && now() - battleSeen < 12000) return;
-    if (r.first(Runner.TOP, "研学见闻", "研学易市", "图鉴", "主题选择") != null) {
-      action("返回研学入口", 54, 32);
+    Rect title = new Rect(55, 2, 276, 70);
+    if (r.first(title, "=研学见闻", "=研学易市", "=图鉴") != null) {
+      r.navigate(r.v.anchored(54,32,0,0));
+      loadingUntil = now() + 2000;
       return;
     }
-    r.progress("识别页面并返回研学入口");
-    long began = now();
-    r.home(
-        false,
-        false,
-        () ->
-            s.page() != Page.UNKNOWN || r.loginBox() || r.loginTitle() || now() - began > 7000 ? new Point() : null);
-    if (s.page() == Page.UNKNOWN && !r.homeScreen() && !r.loginBox() && !r.loginTitle() && now() - began > 6900) {
-      Point cancel = r.first(middle, "取消退出", "取消离开", "取消");
-      if (cancel != null) r.touch(cancel);
-      else {
-        Point back = r.first(new Rect(0, 0, 122, 88), "@readEventBack", "返回");
-        if (back != null) r.touch(back);
-        else if (now() - lastPageAt > 18000 && battleSeen == 0) r.back();
+    if (now() - lastPageAt > 45000)
+      throw new Exception("研学页面持续未能识别，已留在现场。最后确认：" + entryStage);
+    // An animated research page can already display the game's home/back controls.
+    // Navigate out only on a positively identified, unrelated starting screen.
+    if (homeEntryTries == 0 && !seenResearch) {
+      if (r.signPanel()) { r.navigate(r.tpl("signX")); return; }
+      if (r.successReward()) { r.dismissReward(); return; }
+      Point home = TaskRewards.profileExit(r);
+      if (home == null && r.first(title, "=任务", "=行会", "=茶室", "=演训", "=商亭", "=征集", "=工作间",
+          "=办公室", "=博览厅", "=派遣公司", "=设置", "=执行", "=物资库", "=运营活动", "=品茗") != null) {
+        home = r.first(Runner.TOP,"@zhuye","@zhuye1","@zhuye2","@readEventBack");
       }
-      if (now() - lastPageAt > 65000) throw new Exception("当前页面持续没有可确认的研学入口或返回操作");
+      if (home != null) {
+        r.navigate(home);
+        loadingUntil = now() + 2000;
+        return;
+      }
     }
+    r.progress("等待研学画面就绪 · 最后确认：" + entryStage);
   }
 }

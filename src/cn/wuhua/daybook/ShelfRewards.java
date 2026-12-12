@@ -10,6 +10,16 @@ final class ShelfRewards {
 
   final Store store;
   String scope = "";
+  float sx=1, sy=1;
+  int first=200;
+
+  void align(Vision v, Ocr.Word label) {
+    sx=v==null ? 1 : v.unitX();
+    sy=v==null ? 1 : v.unitY();
+    first = sx == 1f ? 200 : label.box.centerX()+Math.round(130*sx);
+  }
+
+  int slot(int i) { return first+Math.round(115*i*sx); }
 
   ShelfRewards(Store store) throws Exception {
     this.store = store;
@@ -37,12 +47,16 @@ final class ShelfRewards {
   }
 
   static byte[] sample(int[] pixels, int x, int y, double scale) {
+    return sample(pixels,x,y,scale,scale);
+  }
+
+  static byte[] sample(int[] pixels, int x, int y, double sx, double sy) {
     byte[] result = new byte[192];
     int at = 0;
     for (int dy = -28; dy <= 28; dy += 8)
       for (int dx = -28; dx <= 28; dx += 8) {
         int c =
-            pixels[(y + (int) Math.round(scale * dy)) * 1280 + x + (int) Math.round(scale * dx)];
+            pixels[(y + (int) Math.round(sy * dy)) * 1280 + x + (int) Math.round(sx * dx)];
         result[at++] = (byte) Color.red(c);
         result[at++] = (byte) Color.green(c);
         result[at++] = (byte) Color.blue(c);
@@ -78,7 +92,7 @@ final class ShelfRewards {
     int n = 0, min = 255, max = 0;
     for (int yy = -28; yy <= 28; yy += 8)
       for (int xx = -28; xx <= 28; xx += 8) {
-        int c = pixels[(y + yy) * 1280 + x + xx];
+        int c = pixels[(y + Math.round(yy*sy)) * 1280 + x + Math.round(xx*sx)];
         v[n++] = Color.red(c);
         v[n++] = Color.green(c);
         v[n++] = Color.blue(c);
@@ -125,7 +139,7 @@ final class ShelfRewards {
     JSONArray out = new JSONArray();
     boolean ended = false;
     for (int i = 0; i < 6; i++) {
-      String name = item(pixels, 200 + 115 * i + dx, y);
+      String name = item(pixels, slot(i) + dx, y);
       if (name == null || ended && !name.isEmpty()) return null;
       if (name.isEmpty()) ended = true;
       else out.put(name);

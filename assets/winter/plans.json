@@ -1,0 +1,844 @@
+{
+  "levels": [
+    {
+      "fixed": [
+        "竞赛规则",
+        "不屈铁骨",
+        "反伤陷阱"
+      ],
+      "options": [
+        "不堪重负",
+        "战术调整·二",
+        "战术·坚甲",
+        "困守险地"
+      ],
+      "pick": []
+    },
+    {
+      "fixed": [
+        "竞赛规则",
+        "构术心得"
+      ],
+      "options": [
+        "不堪重负",
+        "能量过剩"
+      ],
+      "pick": []
+    },
+    {
+      "fixed": [
+        "竞赛规则",
+        "当战启时",
+        "反伤陷阱"
+      ],
+      "options": [
+        "战术调整·一",
+        "不堪重负",
+        "困守险地"
+      ],
+      "pick": []
+    },
+    {
+      "fixed": [
+        "竞赛规则",
+        "不屈铁骨",
+        "反伤陷阱"
+      ],
+      "options": [
+        "不堪重负",
+        "战术调整·二",
+        "战术·坚甲",
+        "困守险地"
+      ],
+      "pick": [
+        "不堪重负",
+        "困守险地"
+      ]
+    }
+  ],
+  "layouts": [
+    {
+      "id": "left",
+      "immunity": 0,
+      "preview": [
+        "leftenemy0",
+        "leftenemy1",
+        "leftenemy2"
+      ],
+      "anchors": [
+        "leftpos0",
+        "leftpos1",
+        "leftpos2"
+      ],
+      "plans": [
+        {
+          "priority": 1,
+          "team": [
+            "太阳神鸟",
+            "小宋香炉",
+            "素纱单衣"
+          ],
+          "positions": [
+            [
+              641,
+              367
+            ],
+            [
+              782,
+              478
+            ],
+            [
+              562,
+              548
+            ]
+          ],
+          "ready": [
+            "lefthero0",
+            "lefthero1",
+            "lefthero2"
+          ],
+          "slots": [
+            "leftslot0",
+            "leftbar0",
+            "leftslot1",
+            "leftbar1",
+            "leftslot2",
+            "leftbar2"
+          ],
+          "tactic": "神鸟前压，单衣协同，香炉对准持盾目标，神鸟追加绝技",
+          "route": "left",
+          "enabled": true
+        },
+        {
+          "priority": 2,
+          "enabled": false
+        },
+        {
+          "priority": 3,
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "immunity": 0,
+      "preview": [
+        "ringenemy0",
+        "ringenemy1",
+        "ringenemy2"
+      ],
+      "anchors": [
+        "ringpos0",
+        "ringpos1",
+        "ringpos2"
+      ],
+      "plans": [
+        {
+          "priority": 1,
+          "team": [
+            "天王石刻"
+          ],
+          "positions": [
+            [
+              640,
+              371
+            ]
+          ],
+          "ready": [
+            "ringhero0"
+          ],
+          "slots": [
+            "ringslot0",
+            "ringbar0"
+          ],
+          "tactic": "天王向右突进，绝技后逐个普攻",
+          "route": "ring",
+          "enabled": true
+        },
+        {
+          "priority": 2,
+          "enabled": false
+        },
+        {
+          "priority": 3,
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "immunity": 3,
+      "preview": [
+        "rightenemy0",
+        "rightenemy1",
+        "rightenemy2"
+      ],
+      "anchors": [
+        "rightpos0",
+        "rightpos1",
+        "rightpos2"
+      ],
+      "plans": [
+        {
+          "priority": 1,
+          "team": [
+            "汉谟拉比法典",
+            "庞贝"
+          ],
+          "positions": [
+            [
+              641,
+              371
+            ],
+            [
+              785,
+              375
+            ]
+          ],
+          "ready": [
+            "righthero0",
+            "righthero1"
+          ],
+          "slots": [
+            "rightslot0",
+            "rightbar0",
+            "rightslot1",
+            "rightbar1"
+          ],
+          "tactic": "法典进入人群，多次范围伤害破免疫，庞贝选空地收尾",
+          "route": "right",
+          "enabled": true
+        },
+        {
+          "priority": 2,
+          "enabled": false
+        },
+        {
+          "priority": 3,
+          "enabled": false
+        }
+      ]
+    }
+  ],
+  "routes": {
+    "left": [
+      {
+        "frames": [
+          "d4bird",
+          "a1big"
+        ],
+        "action": "走",
+        "point": [
+          572,
+          321
+        ]
+      },
+      {
+        "frames": [
+          "d4b0",
+          "a1move"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4b1",
+          "a1skill"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4b2",
+          "a1silk"
+        ],
+        "action": "走",
+        "point": [
+          451,
+          232
+        ]
+      },
+      {
+        "frames": [
+          "d4s0"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4s1",
+          "a1silkskill"
+        ],
+        "action": "选",
+        "point": [
+          636,
+          172
+        ]
+      },
+      {
+        "frames": [
+          "d4s2",
+          "a1silktarget"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4s3",
+          "a1inc"
+        ],
+        "action": "走",
+        "point": [
+          441,
+          321
+        ]
+      },
+      {
+        "frames": [
+          "d4i0"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4i1",
+          "a1inc2"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4i2",
+          "a1inc5"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4u0",
+          "a1ult"
+        ],
+        "action": "选",
+        "point": [
+          458,
+          128
+        ]
+      },
+      {
+        "frames": [
+          "d4target",
+          "a1choice"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4br3",
+          "a1next"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4ub0",
+          "a1ultb"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4turn",
+          "b1"
+        ],
+        "action": "走",
+        "point": [
+          707,
+          238
+        ]
+      },
+      {
+        "frames": [
+          "d4t0",
+          "b1a"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4t1"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4t2",
+          "b1c"
+        ],
+        "action": "走",
+        "point": [
+          449,
+          233
+        ],
+        "branch": "extra"
+      },
+      {
+        "frames": [
+          "r3_161"
+        ],
+        "action": "技",
+        "point": [],
+        "branch": "extra"
+      },
+      {
+        "frames": [
+          "r3_162"
+        ],
+        "action": "确认",
+        "point": [],
+        "branch": "extra"
+      },
+      {
+        "frames": [
+          "b1cast"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "r4_3"
+        ],
+        "action": "选",
+        "point": [
+          571,
+          144
+        ]
+      },
+      {
+        "frames": [
+          "b1attack"
+        ],
+        "action": "确认",
+        "point": []
+      }
+    ],
+    "extra": [
+      {
+        "frames": [
+          "d4extra"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4ex1"
+        ],
+        "action": "选",
+        "point": [
+          847,
+          401
+        ]
+      },
+      {
+        "frames": [
+          "d4exb0"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4exb1"
+        ],
+        "action": "普",
+        "point": [
+          705,
+          325
+        ]
+      },
+      {
+        "frames": [
+          "d4basic"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4inc3"
+        ],
+        "action": "走",
+        "point": [
+          828,
+          230
+        ]
+      },
+      {
+        "frames": [
+          "d4ct0"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4ct1"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4last"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4final0"
+        ],
+        "action": "选",
+        "point": [
+          569,
+          232
+        ]
+      },
+      {
+        "frames": [
+          "d4final1"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4enemy"
+        ],
+        "action": "走",
+        "point": [
+          449,
+          321
+        ]
+      },
+      {
+        "frames": [
+          "d4e0"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4e1"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4e2"
+        ],
+        "action": "走",
+        "point": [
+          449,
+          234
+        ]
+      },
+      {
+        "frames": [
+          "d4einc0"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4einc1"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4einc2"
+        ],
+        "action": "待",
+        "point": []
+      },
+      {
+        "frames": [
+          "d4eb"
+        ],
+        "action": "普",
+        "point": [
+          521,
+          48
+        ]
+      },
+      {
+        "frames": [
+          "d4eb2"
+        ],
+        "action": "确认",
+        "point": []
+      }
+    ],
+    "ring": [
+      {
+        "frames": [
+          "a2"
+        ],
+        "action": "走",
+        "point": [
+          841,
+          321
+        ]
+      },
+      {
+        "frames": [
+          "r5_30"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "a2mov"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a2cast"
+        ],
+        "action": "普",
+        "point": [
+          995,
+          401
+        ]
+      },
+      {
+        "frames": [
+          "a2target2"
+        ],
+        "action": "普",
+        "point": [
+          712,
+          405
+        ]
+      },
+      {
+        "frames": [
+          "a2hit"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a2turn"
+        ],
+        "action": "普",
+        "point": [
+          707,
+          409
+        ]
+      },
+      {
+        "frames": [
+          "r5_107"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a2kill"
+        ],
+        "action": "普",
+        "point": [
+          497,
+          372
+        ]
+      },
+      {
+        "frames": [
+          "a2kill2"
+        ],
+        "action": "确认",
+        "point": []
+      }
+    ],
+    "right": [
+      {
+        "frames": [
+          "a3now"
+        ],
+        "action": "走",
+        "point": [
+          831,
+          228
+        ]
+      },
+      {
+        "frames": [
+          "a3move"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3skill"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3pom"
+        ],
+        "action": "走",
+        "point": [
+          843,
+          317
+        ]
+      },
+      {
+        "frames": [
+          "r7_144"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3poms"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3t2"
+        ],
+        "action": "走",
+        "point": [
+          765,
+          269
+        ]
+      },
+      {
+        "frames": [
+          "r8_12"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3ult"
+        ],
+        "action": "选",
+        "point": [
+          906,
+          245
+        ]
+      },
+      {
+        "frames": [
+          "a3aim"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3p2"
+        ],
+        "action": "走",
+        "point": [
+          703,
+          320
+        ]
+      },
+      {
+        "frames": [
+          "r8_45"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3p2skill"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3p3"
+        ],
+        "action": "技",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3p3hit"
+        ],
+        "action": "确认",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3p5"
+        ],
+        "action": "走",
+        "point": [
+          841,
+          229
+        ]
+      },
+      {
+        "frames": [
+          "r8_103"
+        ],
+        "action": "绝",
+        "point": []
+      },
+      {
+        "frames": [
+          "a3pult"
+        ],
+        "action": "选",
+        "point": [
+          967,
+          231
+        ]
+      },
+      {
+        "frames": [
+          "a3parea"
+        ],
+        "action": "确认",
+        "point": []
+      }
+    ]
+  }
+}

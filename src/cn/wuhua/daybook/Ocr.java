@@ -75,7 +75,11 @@ final class Ocr implements AutoCloseable {
   }
 
   String line(Bitmap b, float minimum) throws Exception {
-    int w = Math.max(16, Math.min(960, Math.round(b.getWidth() * 48f / b.getHeight())));
+    return line(b, minimum, 1f);
+  }
+
+  String line(Bitmap b, float minimum, float aspect) throws Exception {
+    int w = Math.max(16, Math.min(960, Math.round(b.getWidth() * 48f * aspect / b.getHeight())));
     try (OnnxTensor t = input(b, w, 48, false);
         OrtSession.Result result = rec.run(Collections.singletonMap("x", t))) {
       float[][] seq = ((float[][][]) result.get(0).getValue())[0];
@@ -96,11 +100,16 @@ final class Ocr implements AutoCloseable {
   }
 
   List<Word> read(Bitmap frame, Rect area) throws Exception {
+    return read(frame, area, 1f, 1f);
+  }
+
+  List<Word> read(Bitmap frame, Rect area, float unitX, float unitY) throws Exception {
     Bitmap part = Bitmap.createBitmap(frame, area.left, area.top, area.width(), area.height());
     try {
-      float scale = Math.min(1.45f, 1024f / Math.max(part.getWidth(), part.getHeight()));
-      int w = Math.max(32, Math.round(part.getWidth() * scale / 32) * 32),
-          h = Math.max(32, Math.round(part.getHeight() * scale / 32) * 32);
+      float width = part.getWidth() / unitX, height = part.getHeight() / unitY;
+      float scale = Math.min(1.45f, 1024f / Math.max(width, height));
+      int w = Math.max(32, Math.round(width * scale / 32) * 32),
+          h = Math.max(32, Math.round(height * scale / 32) * 32);
       try (OnnxTensor t = input(part, w, h, true);
           OrtSession.Result result = det.run(Collections.singletonMap("x", t))) {
         float[][] map = ((float[][][][]) result.get(0).getValue())[0][0];
@@ -150,7 +159,7 @@ final class Ocr implements AutoCloseable {
           Bitmap crop = Bitmap.createBitmap(part, l, u, r - l, d - u);
           String value;
           try {
-            value = line(crop);
+              value = line(crop, .32f, unitY / unitX);
           } finally {
             if (crop != part) crop.recycle();
           }

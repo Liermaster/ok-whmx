@@ -84,9 +84,7 @@ final class PhoneGate {
     List<Cell> rows = new ArrayList<>();
     for (Ocr.Word word : r.v.words(area))
       add(rows, area, word.text, new Point(word.box.centerX(), word.box.centerY()));
-    AccessibilityNodeInfo root = r.svc.getRootInActiveWindow();
-    if (root != null && r.svc.game.contentEquals(String.valueOf(root.getPackageName())))
-      nativeRows(root, area, rows, 0);
+    nativeRows(r.svc.capturedGameRoot(), area, rows, 0);
     return rows;
   }
 
@@ -147,6 +145,15 @@ final class PhoneGate {
   }
 
   void verify() throws Exception {
+    r.svc.checkingAccount = true;
+    try {
+      verifyCurrentWindow();
+    } finally {
+      r.svc.checkingAccount = false;
+    }
+  }
+
+  private void verifyCurrentWindow() throws Exception {
     for (; ; ) {
       long epoch = r.svc.focusEpoch;
       try {
@@ -155,7 +162,8 @@ final class PhoneGate {
       } catch (DailyService.ScreenChanged e) {
         if (epoch != r.svc.focusEpoch) {
           navigation.reset();
-          loginPhoneSubmitted = false;
+          loginPhoneSubmitted = switched = false;
+          switchEpoch = -1;
         }
         r.progress(epoch != r.svc.focusEpoch ? "游戏窗口已切换，重新读取"
             : "操作未收到回执，重新检查当前画面");
@@ -172,16 +180,74 @@ final class PhoneGate {
     manual = true;
   }
 
-  static final Rect CENTER_TITLE = new Rect(515, 145, 770, 222),
-      CENTER_PHONE = new Rect(350, 228, 930, 317),
-      CENTER_MENU = new Rect(343, 321, 931, 526),
-      QUESTION = new Rect(423, 250, 857, 365),
-      CONFIRM_BUTTON = new Rect(651, 377, 859, 482);
+  // Confirmation is authorized only by a mismatched number read during this foreground session.
+  private long switchEpoch = -1;
 
-  boolean sdkCenter() throws Exception {
-    return (r.has("sdkUserTitle") || r.exact("用户中心", CENTER_TITLE) != null)
-        && (r.has("sdkCloseAccount")
-            || r.first(CENTER_MENU, "@sdkSwitchRow", "=切换账号", "=账号信息", "=安全设置") != null);
+  private void dismissSwitchPrompt(UserCenter.SwitchPrompt prompt, boolean confirm) throws Exception {
+    String action = confirm ? "确认切换账号" : "取消已有切号弹窗，重新核对手机号";
+    r.progress(action);
+    r.log("账号核对 · " + action);
+    int taps = 0, lastTap = -4, absent = 0;
+    for (int frame=0; frame<14; frame++) {
+      if (prompt == null) {
+        if (++absent == 2) return;
+      } else {
+        absent = 0;
+        Point button = confirm ? prompt.confirm : prompt.cancel;
+        if (confirm && switchEpoch != r.svc.focusEpoch) throw new DailyService.ScreenChanged();
+        if (button != null && taps < 3 && frame-lastTap >= 4) {
+          r.touch(button);
+          taps++;
+          lastTap = frame;
+        }
+      }
+      r.sleep(300);
+      r.watch();
+      prompt = UserCenter.switchPrompt(r,UserCenter.panel(r.v));
+    }
+    throw new Exception(taps == 0 ? "已识别切号弹窗，未能定位「" + (confirm?"确定":"取消") + "」"
+        : "切号弹窗仍在，未收到「" + (confirm?"确定":"取消") + "」的回执");
+  }
+
+  // Wait for the SDK to leave before allowing the settings page behind it to receive taps.
+  private boolean leaveCenter(UserCenter center, boolean switchAccount, String observed) throws Exception {
+    int taps = 0, absent = 0, lastTap = -2;
+    for (int frame = 0; frame < 10; frame++) {
+      if (center == null) {
+        if (++absent == 2) return true;
+      } else {
+        absent = 0;
+        if (taps < 3 && frame - lastTap >= 2) {
+          Point button = switchAccount ? center.switchAccount(r) : center.close;
+          if (button != null) {
+            boolean sameAccount = true;
+            if (frame > 0 && !observed.isEmpty()) {
+              List<Cell> numbers = read(center.phone);
+              if (numbers.size() > 1 || (numbers.size() == 1 && !sameNumber(observed, numbers.get(0).value)))
+                throw new Exception("用户中心的账号已变化，请重新核对后开始");
+              sameAccount = !numbers.isEmpty();
+            }
+            if (sameAccount) {
+              if (switchAccount) switchEpoch = r.svc.focusEpoch;
+              r.touch(button);
+              taps++;
+              lastTap = frame;
+            }
+          }
+        }
+      }
+      r.sleep(350);
+      r.watch();
+      Rect front = UserCenter.panel(r.v);
+      if (UserCenter.switchPrompt(r, front) != null) return false;
+      center = UserCenter.find(r, front);
+    }
+    throw new Exception(switchAccount ? "用户中心未切换，请检查游戏里的切换账号按钮"
+        : "用户中心未关闭，请检查右上角的叉号是否被遮挡");
+  }
+
+  private static boolean sameNumber(String a, String b) {
+    return a.equals(b) || Phones.matches(Phones.full(a), b) || Phones.matches(Phones.full(b), a);
   }
 
   Cell chooseSaved() throws Exception {
@@ -222,10 +288,61 @@ final class PhoneGate {
         picked = false,
         listOpen = false,
         accountPage = false;
-    int homeVisits = 0, centerMiss = 0;
-    long accountUntil = 0, nextTitleTap = 0;
+    int homeVisits = 0, centerMiss = 0, openAttempts = 0;
+    long accountUntil = 0, nextTitleTap = 0, nextCenterTap = 0;
+    int switchSettle = 0;
     while (true) {
       r.watch();
+      Rect front = UserCenter.panel(r.v);
+      UserCenter.SwitchPrompt prompt = UserCenter.switchPrompt(r, front);
+      if (prompt != null) {
+        boolean confirm = login && switchEpoch == r.svc.focusEpoch;
+        dismissSwitchPrompt(prompt, confirm);
+        switched = confirm;
+        switchEpoch = -1;
+        switchSettle = confirm ? 6 : 0;
+        picked = listOpen = accountPage = loginPhoneSubmitted = reopenCalendar = checkedCalendar = false;
+        openAttempts = homeVisits = centerMiss = 0;
+        navigation.reset();
+        continue;
+      }
+      UserCenter center = UserCenter.find(r, front);
+      if (center != null) {
+        openAttempts = 0;
+        List<Cell> numbers = read(center.phone);
+        if (numbers.size() > 1) throw new Exception("用户中心显示了多个号码，无法核对当前账号");
+        if (numbers.isEmpty() && centerMiss++ < 5) {
+          r.sleep(260);
+          continue;
+        }
+        if (resolve(numbers, target, profiles) != null) {
+          r.progress("已核对当前登录手机号");
+          r.log("账号核对 · 用户中心号码匹配，正在关闭弹窗");
+          if (!leaveCenter(center, false, numbers.get(0).value)) continue;
+          r.home(!r.p.optBoolean("accountOnly") && !r.p.optBoolean("inventoryOnly"));
+          if (!r.signPanel()) learnAtHome();
+          return;
+        }
+        if (!numbers.isEmpty()) {
+          if (!login) throw new Exception("游戏当前手机号不同，请开启自动登录以切换账号");
+          if (switched && switchSettle > 0) { switchSettle--; r.sleep(350); continue; }
+          if (switched) throw new Exception("切换后绑定手机号仍与目标不同");
+          r.progress("切换到所选手机号");
+          leaveCenter(center, true, numbers.get(0).value);
+          switched = true;
+          loginPhoneSubmitted = reopenCalendar = checkedCalendar = false;
+          r.log("账号切换 · 已确认当前号码不同");
+          accountPage = false;
+          homeVisits = 0;
+          centerMiss = 0;
+          continue;
+        }
+        if (switched) throw new Exception("切换后未能读到绑定手机号");
+        if (!leaveCenter(center, false, "")) continue;
+        confirmAtHome();
+        return;
+      }
+      centerMiss = 0;
       if (r.successReward()) {
         r.progress("收起奖励，继续核对当前账号");
         r.dismissReward();
@@ -265,54 +382,13 @@ final class PhoneGate {
         navigation.leave(r);
         continue;
       }
-      if (r.exact("是否切换账号", QUESTION) != null) {
-        if (!switched || !login) throw new Exception("游戏正在等待手动确认切换账号");
-        r.touch(r.first(CONFIRM_BUTTON, "=确定", "=确认"));
-        loginPhoneSubmitted = false;
-        picked = false;
-        listOpen = false;
-        accountPage = false;
-        homeVisits = 0;
-        r.sleep(650);
-        continue;
-      }
-      if (sdkCenter()) {
-        List<Cell> numbers = read(CENTER_PHONE);
-        if (numbers.isEmpty() && centerMiss++ < 5) {
-          r.sleep(260);
-          continue;
-        }
-        if (resolve(numbers, target, profiles) != null) {
-          r.progress("已核对当前登录手机号");
-          r.xy(928, 166);
-          r.sleep(390);
-          r.home(!r.p.optBoolean("accountOnly") && !r.p.optBoolean("inventoryOnly"));
-          if (!r.signPanel()) learnAtHome();
-          return;
-        }
-        if (!numbers.isEmpty()) {
-          if (!login) throw new Exception("游戏当前手机号不同，请开启自动登录以切换账号");
-          if (switched) throw new Exception("切换后绑定手机号仍与目标不同");
-          Point switcher = r.first(CENTER_MENU, "@sdkSwitchRow", "=切换账号");
-          if (switcher == null) throw new Exception("用户中心未显示切换账号");
-          switched = true;
-          loginPhoneSubmitted = reopenCalendar = checkedCalendar = false;
-          r.progress("切换到所选手机号");
-          r.log("账号切换 · 已确认当前号码不同");
-          r.touch(switcher);
-          accountPage = false;
-          homeVisits = 0;
-          centerMiss = 0;
-          continue;
-        }
-        if (switched) throw new Exception("切换后未能读到绑定手机号");
-        r.xy(928, 166);
-        confirmAtHome();
-        return;
-      }
       if (r.has("profileUserCenter") && r.has("profileHome")) {
+        long now = r.elapsed();
+        if (now < nextCenterTap) { r.sleep(300); continue; }
+        if (openAttempts++ >= 3) throw new Exception("点击用户中心后未识别到账号弹窗，请检查游戏画面");
+        nextCenterTap = now + 1400;
         accountPage = true;
-        accountUntil = android.os.SystemClock.elapsedRealtime() + 8500;
+        accountUntil = now + 8500;
         r.progress("打开游戏用户中心");
         r.touch(r.tpl("profileUserCenter"));
         r.sleep(520);
@@ -346,6 +422,7 @@ final class PhoneGate {
       }
       if (listOpen || (r.has("loginSdkHeader") && r.has("loginSavedRows"))) {
         if (!login) throw new Exception("当前在账号列表，请手动登录或开启自动登录");
+        switchEpoch = -1;
         r.progress("查找已保存的目标手机号");
         Cell choice = chooseSaved();
         r.touch(choice.center);
@@ -354,6 +431,8 @@ final class PhoneGate {
         continue;
       }
       if (r.loginBox()) {
+        switchEpoch = -1;
+        switchSettle = 0;
         // Seeing the login screen again supersedes any earlier login or calendar.
         loginPhoneSubmitted = reopenCalendar = checkedCalendar = false;
         if (!login) throw new Exception("当前在游戏登录页，请手动登录或开启自动登录");
@@ -370,18 +449,18 @@ final class PhoneGate {
           continue;
         }
         if (picked) throw new Exception("选中账号后的手机号与目标不一致");
-        r.xy(870, 333);
+        r.touch(r.v.anchored(870,333,640,360));
         listOpen = true;
         continue;
       }
       if (r.loginTitle()) {
         if (!login) throw new Exception("当前在游戏登录页，请手动登录或开启自动登录");
         r.progress("进入游戏，等待登录窗口或主页");
-        long now = android.os.SystemClock.elapsedRealtime();
+        long now = r.elapsed();
         if (now >= nextTitleTap) {
           // The title accepts a tap anywhere. Keep clear of the agreement links
           // just beneath the prompt even when the device changes its viewport.
-          r.xy(640, 405);
+          r.touch(r.v.anchored(640,405,640,360));
           nextTitleTap = now + 2200;
         }
         r.sleep(500);
@@ -408,8 +487,8 @@ final class PhoneGate {
           return;
         }
         r.progress(switched ? "核对切换后的账号" : "核对当前游戏账号");
-        accountUntil = android.os.SystemClock.elapsedRealtime() + 8500;
-        r.xy(45, 45);
+        accountUntil = r.elapsed() + 8500;
+        r.touch(r.v.anchored(45,45,0,0));
         r.sleep(650);
         accountPage = true;
         continue;
@@ -424,10 +503,14 @@ final class PhoneGate {
         Point next =
             r.first(new Rect(0, 86, 1280, 720), "=用户中心", "=账号管理", "=账户中心", "=账号中心", "=账号与安全");
         if (next != null) {
+          long now = r.elapsed();
+          if (now < nextCenterTap) { r.sleep(300); continue; }
+          if (openAttempts++ >= 3) throw new Exception("账号入口未响应，请检查游戏中的用户中心");
+          nextCenterTap = now + 1400;
           r.touch(next);
           continue;
         }
-        if (android.os.SystemClock.elapsedRealtime() < accountUntil) {
+        if (r.elapsed() < accountUntil) {
           r.sleep(300);
           continue;
         }

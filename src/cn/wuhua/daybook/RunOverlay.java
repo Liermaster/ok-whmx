@@ -187,6 +187,8 @@ final class RunOverlay {
                 svc.startBatch();
               }));
             controls.addView(button("自动研学", () -> start(profile, "research")));
+            controls.addView(button("自动试炼", () -> start(profile, "trial")));
+            controls.addView(button("自动活动", () -> start(profile, "eventBattle")));
             controls.addView(button("检查活动更新", () -> start(profile, "events")));
             controls.addView(button("只读查更新", () -> start(profile, "readGame")));
             controls.addView(button("随我浏览识别", () -> start(profile, "browseGame")));
@@ -231,9 +233,10 @@ final class RunOverlay {
     java.util.List<Integer> indices = new java.util.ArrayList<>();
     boolean tea = picker.equals("tea");
     int selected = 0;
+    JSONArray people=null;
     if (tea) {
       try {
-        JSONArray people = new GameData(store).people;
+        people = new GameData(store).people;
         for (int i = 0; i < people.length(); i++) {
           String n = people.getJSONObject(i).getString("name");
           if (n.equals(profile.optString("char"))) selected = i;
@@ -262,17 +265,38 @@ final class RunOverlay {
           public View getView(int i, View old, ViewGroup parent) {
             TextView v = (TextView) super.getView(i, old, parent);
             v.setTextColor(0xffffffff);
-            v.setTextSize(15);
-            v.setMinHeight(dp(39));
+            v.setTextSize(tea ? 13 : 15);
+            if (tea) {
+              String name=labels.get(i);
+              v.setSingleLine(false);
+              v.setMaxLines(2);
+              v.setText(name+"\n"+WeeklyProject.favorText(store.favor(profile,name)));
+            }
+            v.setMinHeight(dp(tea ? 48 : 39));
             return v;
           }
         };
     list.setAdapter(adapter);
+    if(tea){
+      java.util.Map<String,String> jobs=Professions.index(people);
+      java.util.List<String> all=new java.util.ArrayList<>(labels);
+      controls.addView(Professions.tabs(ctx,true,job->{
+        labels.clear();
+        for(String name:all)if(Professions.matches(jobs,name,job))labels.add(name);
+        adapter.notifyDataSetChanged();
+        list.setSelection(Math.max(0,labels.indexOf(profile.optString("char"))));
+      }),new LinearLayout.LayoutParams(dp(218),dp(42)));
+      TextView empty=text(13,0xffd4eee3,false);
+      empty.setText("没有匹配的器者");
+      empty.setGravity(Gravity.CENTER);
+      controls.addView(empty,new LinearLayout.LayoutParams(dp(218),dp(44)));
+      list.setEmptyView(empty);
+    }
     list.setSelection(selected);
     controls.addView(
         list,
         new LinearLayout.LayoutParams(
-            dp(195), dp(Math.min(170, Math.max(48, labels.size() * 48)))));
+            dp(tea?218:195), dp(Math.min(tea?132:170, Math.max(48, labels.size() * 48)))));
     list.setOnItemClickListener(
         (v, row, i, id) -> {
           if (tea) {
@@ -301,6 +325,8 @@ final class RunOverlay {
     try {
       JSONObject run = new JSONObject(p.toString());
       run.put("researchOnly", mode.equals("research"));
+      run.put("trialOnly", mode.equals("trial"));
+      run.put("eventBattle",mode.equals("eventBattle"));
       run.put("inventoryOnly", mode.equals("inventory"));
       run.put("accountOnly", mode.equals("account"));
       run.put("eventOnly", mode.equals("events"));

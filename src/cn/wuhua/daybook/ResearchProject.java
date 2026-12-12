@@ -66,9 +66,11 @@ final class ResearchProject {
     List<String> labels = new ArrayList<>(names);
     Collections.sort(labels);
     labels.add(0, "输入其他器者全名");
-    m.select(
+    List<String> people=new ArrayList<>(labels);
+    people.set(0,"");
+    m.selectPerson(
         "选择第 " + (slot + 1) + " 位器者",
-        labels,
+        labels,people,
         i -> {
           if (i > 0) {
             save(m, slot, labels.get(i));

@@ -21,6 +21,12 @@ final class GameData {
         store.asset("events.json"),
         Discovery.combined(store),
         Instant.now());
+    JSONObject classes=store.asset("professions.json");
+    for(int i=0;i<people.length();i++){
+      JSONObject person=people.getJSONObject(i);
+      String job=person.optString("profession",classes.optString(person.getString("name"),prefs(store).getString("scannedJob."+person.getString("name"),"")));
+      person.put("profession",Professions.valid(job));
+    }
   }
 
   GameData(JSONObject base, JSONObject schedule, JSONObject changes, Instant now) throws Exception {
@@ -70,23 +76,21 @@ final class GameData {
       if ("开放中".equals(eventStatus.get(name)) && e.has("stages") && written.add(name))
         appendStages(e);
     }
-    JSONObject audits = changes.optJSONObject("audits"),
-        observed = changes.optJSONObject("observedStages");
+    JSONObject observed = changes.optJSONObject("observedStages");
     if (observed == null) observed = new JSONObject();
     for (int i = stages.length() - 1; i >= 0; i--) {
       JSONArray row = stages.getJSONArray(i);
       if (!"活动限时".equals(row.getString(0))) continue;
       String event = row.getString(1).split("／", 2)[0];
       JSONObject seen = observed.optJSONObject(key(row));
-      if (!usable(event, seen, audits)) stages.remove(i);
-      else if (seen != null && editions.get(event).equals(seen.optString("edition")))
+      if (seen != null && seen.optBoolean("verified") && editions.get(event).equals(seen.optString("edition")))
         stages.put(i, observedRow(seen));
     }
     for (JSONObject seen : entries(changes, "observedStages")) {
       String event = seen.getString("event");
       if (!"开放中".equals(eventStatus.get(event))
           || !editions.get(event).equals(seen.optString("edition"))
-          || !usable(event, seen, audits)) continue;
+          || !seen.optBoolean("verified")) continue;
       JSONArray row = observedRow(seen);
       if (index(key(row)) < 0) stages.put(row);
     }
@@ -111,6 +115,7 @@ final class GameData {
       person
           .put("topics", note.getJSONArray("topics"))
           .put("branches", note.getJSONArray("branches"));
+      if(note.has("profession"))person.put("profession",Professions.valid(note.optString("profession")));
       JSONArray teas = person.getJSONArray("teas");
       JSONObject publicLeaves = changes.optJSONObject("preferredTeas");
       JSONArray known = publicLeaves == null ? null : publicLeaves.optJSONArray(name);
@@ -119,20 +124,11 @@ final class GameData {
           if (!offers(person, known.getString(i))) teas.put(known.getString(i));
       String leaf = note.optString("leaf");
       if (!leaf.isEmpty() && !offers(person, leaf)) teas.put(leaf);
+      if (!leaf.isEmpty() && hasAnswers(note) && person.optJSONObject("byTea")!=null)
+        person.getJSONObject("byTea").put(leaf,note);
       characters.put(name, person);
     }
     for (JSONObject p : characters.values()) people.put(p);
-  }
-
-  boolean usable(String event, JSONObject seen, JSONObject audits) {
-    String edition = editions.get(event);
-    if (edition == null) return false;
-    JSONObject audit = audits == null ? null : audits.optJSONObject(event);
-    boolean current = seen != null && edition.equals(seen.optString("edition"));
-    if (audit != null
-        && edition.equals(audit.optString("edition"))
-        && (!current || !audit.optString("round").equals(seen.optString("round")))) return false;
-    return !current || seen.optBoolean("verified");
   }
 
   static JSONArray observedRow(JSONObject item) throws JSONException {

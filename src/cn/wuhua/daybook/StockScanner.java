@@ -46,7 +46,10 @@ final class StockScanner {
           r.openPage("库存分类 " + label, () -> r.exact(label, tab),
               () -> r.exact(label, new Rect(0,0,445,105)) != null
                   || r.has("stockHome") && StockShelf.selectedTab(r.v.pixels, groupId) ? new Point() : null);
-          scanGroup(group, required);
+          try (StockViewport layout = new StockViewport(r, i)) {
+            r.stockViewport = layout;
+            try { scanGroup(group, required); } finally { r.stockViewport = null; }
+          }
           attempted.addAll(required);
           leave();
           if (seen.keySet().containsAll(required)) break;
@@ -357,13 +360,13 @@ final class StockScanner {
           && StockShelf.selectedTab(r.v.pixels, Arrays.asList(Stock.GROUPS).indexOf(group))
           && !grid.dimmed(r.v.pixels);
       if (shelfVisible || (grid.same(new Grid(r.v.pixels)) && warehouse(group))) return;
-      if (SystemClock.elapsedRealtime() < nextClose
+      if (r.elapsed() < nextClose
           || !CoinDetail.titled(r.v.words(CoinDetail.PANEL), hit.name)) continue;
       if (realWarehouse && grid.dimmed(r.v.pixels)) r.navigate(new Point(1176,540));
       else if (r.has("stockCoinDialog") || r.txt("获取途径", new Rect(354,247,532,482)) != null)
         r.navigate(new Point(958,523));
       else r.back();
-      nextClose = SystemClock.elapsedRealtime() + 1400;
+      nextClose = r.elapsed() + 1400;
     }
   }
 

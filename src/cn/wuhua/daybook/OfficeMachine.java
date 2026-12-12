@@ -23,12 +23,12 @@ final class OfficeMachine {
   }
 
   private Point kiosk() throws Exception {
-    Point face = v.match("machineKioskFace", KIOSK);
-    return face != null ? face : v.match("resonanceKiosk", KIOSK);
+    Point face = v.matchLayout("machineKioskFace", KIOSK);
+    return face != null ? face : v.matchLayout("resonanceKiosk", KIOSK);
   }
 
   private Point purchaseBadge(Point face) throws Exception {
-    return v.match("yiwujigoumai",
+    return v.matchLayout("yiwujigoumai",
         new Rect(face.x - 89, face.y - 242, face.x + 78, face.y - 138));
   }
 
@@ -50,7 +50,7 @@ final class OfficeMachine {
   }
 
   private Point coin() throws Exception {
-    Point hit = v.match("dianjitoubi", BUTTON);
+    Point hit = v.matchLayout("dianjitoubi", BUTTON);
     if (hit == null) hit = r.txt("点击投币", BUTTON);
     if (hit == null) return null;
     int lit = 0;
@@ -66,7 +66,7 @@ final class OfficeMachine {
     if (r.machinePanel() == null && office() == null) {
       r.company();
       r.openPage("办公室",
-          () -> r.companyOverview() ? v.match("doorTitle0", new Rect(389, 102, 585, 275)) : null,
+          () -> r.companyOverview() ? v.matchLayout("doorTitle0", new Rect(389, 102, 585, 275)) : null,
           this::office);
     }
     r.progress("检查易物机可购买标记和今日余次");

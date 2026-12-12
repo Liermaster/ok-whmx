@@ -172,14 +172,21 @@ public final class FastCapture extends Service {
   }
 
   // Compare the shared app against a trusted game capture before using its coordinates.
-  static boolean sameView(Bitmap a, Bitmap b) {
-    if (Math.abs((double) a.getWidth() / a.getHeight() - (double) b.getWidth() / b.getHeight())
-        > .025) return false;
+  static Rect sharedViewport(Vision v, Bitmap frame) {
+    Rect bounds = Vision.viewport(frame);
+    double difference = Math.abs((double) v.viewW / v.viewH - (double) bounds.width() / bounds.height());
+    return difference <= .025 ? bounds : null;
+  }
+
+  static boolean sameView(Vision v, Bitmap b) {
+    Rect bounds = sharedViewport(v, b);
+    if (bounds == null) return false;
+    Bitmap a = v.image;
     int agree = 0, textured = 0, prior = 0;
     for (int j = 1; j <= 8; j++)
       for (int i = 1; i <= 12; i++) {
         int x = a.getPixel(a.getWidth() * i / 13, a.getHeight() * j / 9),
-            y = b.getPixel(b.getWidth() * i / 13, b.getHeight() * j / 9);
+            y = b.getPixel(bounds.left + bounds.width() * i / 13, bounds.top + bounds.height() * j / 9);
         if (colorDiff(x, y) < 77) agree++;
         if (colorDiff(x, prior) > 75) textured++;
         prior = x;

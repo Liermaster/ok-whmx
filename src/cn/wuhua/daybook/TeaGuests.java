@@ -19,14 +19,18 @@ final class TeaGuests {
   }
 
   static int[] sample(int[] pixels, Point bubble) {
+    return sample(pixels,bubble,1f,1f);
+  }
+
+  static int[] sample(int[] pixels,Point bubble,float sx,float sy) {
     int[] out = new int[12];
     int i = 0;
     for (int dy : new int[]{23,39,55,72}) for (int dx : new int[]{-59,-44,-29}) {
-      int x = Math.max(4, Math.min(1275, bubble.x + dx));
-      int y = Math.max(4, Math.min(715, bubble.y + dy));
+      int x = Math.max(4, Math.min(1275, bubble.x + Math.round(dx*sx)));
+      int y = Math.max(4, Math.min(715, bubble.y + Math.round(dy*sy)));
       int red = 0, green = 0, blue = 0;
       for (int a = -4; a <= 4; a += 4) for (int b = -4; b <= 4; b += 4) {
-        int c = pixels[(y + b) * 1280 + x + a];
+        int c = pixels[(y+Math.round(b*sy))*1280+x+Math.round(a*sx)];
         red += c >> 16 & 255; green += c >> 8 & 255; blue += c & 255;
       }
       out[i++] = red / 9 << 16 | green / 9 << 8 | blue / 9;

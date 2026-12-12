@@ -3,7 +3,6 @@ package cn.wuhua.daybook;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.os.SystemClock;
 
 final class GuildAttendance {
   private static final Rect TITLE = new Rect(0, 0, 167, 75);
@@ -22,8 +21,8 @@ final class GuildAttendance {
 
   // Test the outlined check itself in each slot. Both reward icons remain on screen after collection.
   private static int checkedSlots(Runner r) throws Exception {
-    int checked = r.v.match("guildRewardTick", FIRST_MARK) != null ? 1 : 0;
-    if (r.v.match("guildRewardTick", SECOND_MARK) != null) checked++;
+    int checked = r.v.matchLayout("guildRewardTick", FIRST_MARK) != null ? 1 : 0;
+    if (r.v.matchLayout("guildRewardTick", SECOND_MARK) != null) checked++;
     return checked;
   }
 
@@ -64,7 +63,7 @@ final class GuildAttendance {
         if (checked == 2 || r.first(STATUS, "已点卯", "已签到") != null)
           return submitted ? claim : "跳过 · 今日已点卯";
         if (!submitted && button != null && checked == 0 && tileVisible(r, 1040) && tileVisible(r, 1103)) {
-          long now = SystemClock.elapsedRealtime();
+          long now = r.elapsed();
           if (readySince < 0) readySince = now;
           else if (now - readySince >= 900) {
             r.submit(button);

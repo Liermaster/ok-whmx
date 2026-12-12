@@ -130,7 +130,7 @@
       348
     ]
   },
-  "signClaim": {
+  "signClaim": {"dense": true,
     "threshold": 0.8,
     "roi": [
       800,
@@ -283,7 +283,7 @@
       620
     ]
   },
-  "recruitCount": {
+  "recruitCount": {"dense": true,
     "threshold": 0.8,
     "roi": [
       500,
@@ -1179,11 +1179,11 @@
   "teaRoomOther": {"threshold": 0.84, "dense": true},
   "recruitTicket": {"threshold": 0.84, "dense": true, "roi": [652,5,711,55]},
   "teaUsedAllBright": {"threshold": 0.94, "dense": true, "roi": [435,106,915,357]},
-  "teaUsedAll": {"threshold": 0.95, "dense": true, "roi": [435, 106, 915, 357]},
+  "teaUsedAll": {"subpixel": true, "threshold": 0.95, "dense": true, "roi": [435, 106, 915, 357]},
   "teaMaxQuantity": {"threshold": 0.88, "dense": true},
   "teaAnswerBadge": {"threshold": 0.89, "roi": [843,95,964,645]},
   "teaRoomShelf": {"threshold": 0.89, "roi": [111,207,263,339]},
-  "senseButton": {"threshold": 0.86, "dense": true, "roi": [943,580,1081,708]},
+  "senseButton": {"subpixel": true, "threshold": 0.86, "dense": true, "roi": [943,580,1081,708]},
   "senseResultTitle": {"threshold": 0.86, "dense": true, "roi": [515,65,704,139]},
   "senseWeeklyLabel": {"threshold": 0.89, "dense": true, "roi": [421,124,625,169]},
   "supplyButton": {"threshold": 0.86, "dense": true, "roi": [1069,577,1279,714]},
@@ -1198,6 +1198,9 @@
     "roi": [0, 150, 1280, 406]
   },
   "homeEnergyIcon": {"threshold": 0.84, "dense": true, "roi": [997,185,1195,378]},
+  "stageCostIcon": {"threshold": 0.77, "dense": true, "roi": [1050,617,1180,696]},
+  "companyOrderMark": {"threshold": 0.86, "roi": [22,155,228,291]},
+  "companyGuideMark": {"threshold": 0.86, "roi": [22,344,228,511]},
   "prepEnergyIcon": {"threshold": 0.82, "dense": true, "roi": [1060,6,1178,55]},
   "resonanceFront": {"threshold": 0.925, "dense": true, "roi": [0,300,1280,545]},
   "resonanceGarden": {"threshold": 0.93, "dense": true, "roi": [0,250,1280,500]},
@@ -1209,5 +1212,20 @@
   "machineRemainingOne": {"threshold": 0.92, "dense": true, "roi": [992,552,1015,577]},
   "catOfficeView": {"threshold": 0.8, "roi": [4, 54, 1276, 108]},
   "catHallView": {"threshold": 0.8, "roi": [4, 133, 1276, 204]},
-  "recruitCountCancel": {"threshold": 0.85, "roi": [475,408,548,469]}
+  "catHallPlanter": {"threshold": 0.87, "roi": [0, 420, 725, 632]},
+  "catHallSleepingFace": {"threshold": 0.91},
+  "hallRoomTitle": {"threshold": 0.84, "roi": [45, 5, 216, 63]},
+  "recruitCountCancel": {"threshold": 0.85, "roi": [475,408,548,469]},
+  "sweepChapter1": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepChapter2": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepChapter3": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepChapter4": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepChapter5": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepChapter6": {"threshold": 0.84, "roi": [12, 546, 1258, 719]},
+  "sweepResource": {"threshold": 0.84, "roi": [78,0,1280,720]},
+  "sweepResourceNear": {"threshold": 0.84, "roi": [78,0,1280,720]},
+  "sweepTrainingTicket": {"threshold": 0.82, "roi": [36,502,378,720]},
+  "sweepLightClass": {"threshold": 0.85, "roi": [8,412,225,538]},
+  "sweepCost25": {"threshold": 0.93, "dense": true, "subpixel": true},
+  "researchGoldCard": {"threshold": 0.85, "roi": [10,229,345,396]}
 }

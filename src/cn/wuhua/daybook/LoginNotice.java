@@ -1,13 +1,11 @@
 package cn.wuhua.daybook;
 
-import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.SystemClock;
 
-// Home controls are visible behind both the sign-in poster and the game's exit dialog.
+// The game's exit dialog and update bulletin can cover the home controls.
 final class LoginNotice {
-  private static final Rect FOOTER = new Rect(140, 620, 420, 699);
   private static final Rect EXIT_TEXT = new Rect(452, 263, 830, 364);
   private static final Rect BULLETIN_HEADER = new Rect(255, 55, 1001, 161);
   private static final String EXIT_ACTION = "取消退出游戏";
@@ -35,21 +33,14 @@ final class LoginNotice {
       button = r.tpl("sweepNoticeNo");
       action = EXIT_ACTION;
     } else {
-      Point close = r.tpl("loginPosterClose");
-      if (close != null && lit(r.v.pixels, close)
-          && (r.has("loginPosterFooter") || r.first(FOOTER, "登录不再提示", "今日不再提示") != null)) {
-        action = "关闭登录活动公告";
-        if (r.p.optBoolean("popups", true)) button = close;
-      } else {
-        Point cross = r.tpl("bulletinClose");
-        boolean header = r.has("bulletinTabs") && r.has("bulletinNews");
-        if (!header && cross != null) {
-          header = r.first(BULLETIN_HEADER, "活动公告", "冬谷资讯", "系统公告") != null;
-        }
-        if (header) {
-          action = "关闭游戏更新公告";
-          if (cross != null && r.p.optBoolean("popups", true)) button = cross;
-        }
+      Point cross = r.tpl("bulletinClose");
+      boolean header = r.has("bulletinTabs") && r.has("bulletinNews");
+      if (!header && cross != null) {
+        header = r.first(BULLETIN_HEADER, "活动公告", "冬谷资讯", "系统公告") != null;
+      }
+      if (header) {
+        action = "关闭游戏更新公告";
+        if (cross != null && r.p.optBoolean("popups", true)) button = cross;
       }
     }
     if (action.isEmpty()) {
@@ -75,11 +66,4 @@ final class LoginNotice {
     return true;
   }
 
-  private static boolean lit(int[] pixels, Point close) {
-    int bright = 0;
-    for (int y = close.y - 16; y <= close.y + 16; y += 2)
-      for (int x = close.x - 16; x <= close.x + 16; x += 2)
-        if (Color.green(pixels[y * 1280 + x]) > 150) bright++;
-    return bright >= 22;
-  }
 }

@@ -7,7 +7,8 @@ import org.json.*;
 
 final class EventLayout {
   static String clean(String s) {
-    return s.trim().replaceAll("^[「【《]|[」】》·•。]+$", "").trim();
+    return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).trim()
+        .replaceFirst("^[^\\p{IsHan}A-Za-z0-9]+", "").replaceAll("[」】》·•。]+$", "").trim();
   }
 
   static String heading(GameReader.Screen s, Collection<String> names) {
@@ -30,7 +31,55 @@ final class EventLayout {
           || n.matches("活动(?:剩余|倒计时|时间|总览|详情)(?:[：:].*)?")
           || n.matches("(?:活动关卡|关卡一览|关卡列表|挑战关卡|关卡选择)")) return true;
     }
-    return false;
+    return !rightEntries(s).isEmpty();
+  }
+
+  // The three illustrated entries form a column, even when the middle entry is inset.
+  static List<Ocr.Word> rightEntries(GameReader.Screen s) {
+    List<Ocr.Word> labels = new ArrayList<>();
+    for (Ocr.Word w : s.words) {
+      String n = clean(w.text);
+      if (!GameReader.Screen.inside(w, 815, 211, 1240, 662) || !PublicUpdates.name(n)
+          || !n.matches("(?=.*\\p{IsHan})[\\p{IsHan}A-Za-z0-9]{2,12}")
+          || n.matches(".*(?:领取|购买|消耗|剩余|活动时间|开放|回放|解锁|规则|奖励).*")) continue;
+      labels.add(w);
+    }
+    labels.sort(Comparator.comparingInt(w -> w.box.centerY()));
+    List<Ocr.Word> result = Collections.emptyList();
+    for (int i=0; i<labels.size(); i++) for (int j=i+1; j<labels.size(); j++)
+      for (int k=j+1; k<labels.size(); k++) {
+        Ocr.Word a=labels.get(i), b=labels.get(j), c=labels.get(k);
+        int dy=b.box.centerY()-a.box.centerY(), dy2=c.box.centerY()-b.box.centerY();
+        if (dy < 58 || dy > 167 || dy2 < 58 || dy2 > 167 || Math.abs(dy-dy2)>45
+            || Math.abs(a.box.centerX()-c.box.centerX())>148
+            || Math.abs(a.box.centerX()-b.box.centerX())>230
+            || a.text.equals(b.text) || b.text.equals(c.text) || a.text.equals(c.text)) continue;
+        if (!result.isEmpty()) return Collections.emptyList();
+        result = Arrays.asList(a,b,c);
+      }
+    return result;
+  }
+
+  static List<Ocr.Word> mapTabs(GameReader.Screen s) {
+    List<Ocr.Word> tabs = new ArrayList<>();
+    for (Ocr.Word w : s.words) {
+      // The crossed swords on the left of a tab can be read as a Latin X.
+      String n = clean(w.text).replaceFirst("^[Xx]\\s*(?=\\p{IsHan})", "");
+      if (!GameReader.Screen.inside(w, 245, 580, 1060, 673) || !n.matches("[\\p{IsHan}]{2,6}")
+          || n.matches(".*(?:返回|开始|购买|解锁|领取|消耗|剩余|次数|速通|奖励).*")) continue;
+      boolean sameButton = false;
+      for (Ocr.Word tab : tabs) if (Math.abs(tab.box.centerX()-w.box.centerX())<35
+          && Math.abs(tab.box.centerY()-w.box.centerY())<15) { sameButton=true; break; }
+      if (!sameButton) tabs.add(new Ocr.Word(n,w.box));
+    }
+    tabs.sort(Comparator.comparingInt(w -> w.box.centerX()));
+    if (tabs.size() < 2 || tabs.size() > 4) return Collections.emptyList();
+    for (int i=1;i<tabs.size();i++) {
+      int gap=tabs.get(i).box.centerX()-tabs.get(i-1).box.centerX();
+      if (gap<75 || gap>305 || Math.abs(tabs.get(i).box.centerY()-tabs.get(0).box.centerY())>19)
+        return Collections.emptyList();
+    }
+    return tabs;
   }
 
   static boolean entrance(String raw, Set<String> known) {

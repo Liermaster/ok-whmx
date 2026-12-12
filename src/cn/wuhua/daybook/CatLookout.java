@@ -1,12 +1,14 @@
 package cn.wuhua.daybook;
 
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.os.SystemClock;
 
 /** Prepare a clear camera view before starting the room's long observation. */
 final class CatLookout {
   final String landmark;
   final int targetX;
+  final boolean hall;
   private long nextCheck, nextHeart, verifyAt;
   private int adjustments, missing, heartTaps, scanPass, offCenter;
   private Point lastBubble;
@@ -14,8 +16,17 @@ final class CatLookout {
   private boolean ready, gaveUp;
 
   CatLookout(int room) {
-    landmark = room == 0 ? "catOfficeView" : "catHallView";
-    targetX = room == 0 ? 413 : 760;
+    hall = room == 2;
+    landmark = hall ? "catHallPlanter" : "catOfficeView";
+    targetX = hall ? 223 : 413;
+  }
+
+  // The tassel stays on the planter when the cat disappears. Require the face as well.
+  static Point planterCat(Vision v) throws Exception {
+    Point tassel = v.match("catHallPlanter", null);
+    if (tassel == null) return null;
+    int x = tassel.x - Math.round(85*v.unitX());
+    return v.match("catHallSleepingFace", new Rect(x-39, tassel.y-34, x+39, tassel.y+34));
   }
 
   static boolean applies(int room) { return room == 0 || room == 2; }
@@ -98,9 +109,12 @@ final class CatLookout {
     }
     if (!align || gaveUp || (ready && now < verifyAt)) return false;
     Point mark = r.tpl(landmark);
+    int hallGoal = Math.round(targetX * r.v.unitX());
+    boolean planterVisible = hall && mark != null && mark.x >= hallGoal-12;
     if (ready) {
       verifyAt = now + 1500;
-      offCenter = mark != null && Math.abs(targetX-mark.x) > 32 ? offCenter+1 : 0;
+      boolean moved = hall ? !planterVisible : mark != null && Math.abs(targetX-mark.x) > 32;
+      offCenter = moved ? offCenter+1 : 0;
       if (offCenter < 2) return false;
       ready = false;
       offCenter = 0;
@@ -108,7 +122,7 @@ final class CatLookout {
     }
     // Quickly expose the neighbouring floor on both sides before parking at the reference.
     // Furniture or the end of the room may limit one of these short sweeps.
-    if (mark == null) scanPass = 2;
+    if (hall || mark == null) scanPass = 2;
     int goal = targetX + (scanPass == 0 ? 125 : scanPass == 1 ? -125 : 0);
     if (scanPass < 2 && mark != null && (adjustments >= 2 || Math.abs(goal-mark.x) <= 18)) {
       scanPass++;
@@ -116,7 +130,7 @@ final class CatLookout {
       nextCheck = now + 150;
       return true;
     }
-    if (scanPass == 2 && mark != null && Math.abs(targetX-mark.x) <= 18) {
+    if (hall ? planterVisible : scanPass == 2 && mark != null && Math.abs(targetX-mark.x) <= 18) {
       ready = true;
       verifyAt = now + 1500;
       r.progress("已对准指定视角，守候猫出现");
@@ -128,7 +142,9 @@ final class CatLookout {
       return false;
     }
     // If a landmark is off screen, search to either side before concluding it is absent.
-    int delta = mark == null ? (++missing <= 2 ? 260 : missing <= 6 ? -260 : 260)
+    int delta;
+    if (hall) delta = mark == null ? 250 : Math.max(38, hallGoal-mark.x);
+    else delta = mark == null ? (++missing <= 2 ? 260 : missing <= 6 ? -260 : 260)
         : Math.max(-320, Math.min(320, goal-mark.x));
     int track = adjustments++ % 2 == 0 ? 138 : 160;
     r.progress("扫过房间并对准守候视角");

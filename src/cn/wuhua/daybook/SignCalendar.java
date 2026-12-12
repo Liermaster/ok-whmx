@@ -3,7 +3,6 @@ package cn.wuhua.daybook;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.os.SystemClock;
 
 final class SignCalendar {
   private static final Rect CLAIM = new Rect(780, 290, 1078, 425);
@@ -87,7 +86,7 @@ final class SignCalendar {
 
       sawCalendar = true;
       homeFrames = 0;
-      long now = SystemClock.elapsedRealtime();
+      long now = r.elapsed();
       if (!confirmed) {
         Point claim = claimButton(r);
         if (claim != null) {

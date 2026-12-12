@@ -5,6 +5,8 @@ import org.json.*;
 
 final class Discovery {
   static JSONObject layer(Store store, String key) throws JSONException {
+    if ("seen".equals(key) && store.eventUpdate != null)
+      return new JSONObject(store.eventUpdate.staged.toString());
     return new JSONObject(GameData.prefs(store).getString(key, "{}"));
   }
 
@@ -27,7 +29,6 @@ final class Discovery {
     JSONObject seen = layer(store, "seen");
     append(merged, seen);
     if (seen.has("stages")) merged.put("observedStages", seen.getJSONObject("stages"));
-    if (seen.has("audits")) merged.put("audits", seen.getJSONObject("audits"));
     append(merged, GameData.overrides(store));
     merged.put("teaNotes", layer(store, "teaNotes"));
     return merged;
@@ -70,11 +71,20 @@ final class Discovery {
 
   static synchronized boolean remember(Store store, String group, String name, JSONObject obj)
       throws Exception {
-    JSONObject layer = layer(store, "seen"),
+    if (group.equals("stages") && !obj.optBoolean("verified")) group = "pendingStages";
+    JSONObject layer = store.eventUpdate == null ? layer(store, "seen") : store.eventUpdate.staged,
         map = group(layer, group),
         old = map.optJSONObject(name);
+    if (group.equals("pendingStages") && old != null && old.optBoolean("verified")
+        && !obj.optBoolean("verified")) return false;
+    if (group.equals("stages") && old != null && old.optString("edition").equals(obj.optString("edition"))
+        && obj.optString("tab").isEmpty() && !old.optString("tab").isEmpty())
+      obj.put("tab",old.getString("tab"));
+    if (group.equals("stages") && old != null && old.optString("edition").equals(obj.optString("edition"))
+        && !obj.has("mapTitle") && old.has("mapTitle")) obj.put("mapTitle",old.getString("mapTitle"));
     if (old != null && old.toString().equals(obj.toString())) return false;
     map.put(name, obj);
+    if (store.eventUpdate != null) return true;
     GameData.prefs(store)
         .edit()
         .putString("seen", layer.toString())

@@ -3,7 +3,6 @@ package cn.wuhua.daybook;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Bitmap;
-import android.os.SystemClock;
 import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.*;
@@ -114,7 +113,7 @@ final class TeaConversation {
 
   static boolean atTeaTable(Runner r) throws Exception {
     if (!r.has("teaRoomMark") && r.exact("茶室", HEADER) == null) return false;
-    return fullTable(r) || r.v.match("teaRoomOther", new Rect(995,94,1181,259)) != null;
+    return fullTable(r) || r.v.matchLayout("teaRoomOther", new Rect(995,94,1181,259)) != null;
   }
 
   static boolean fullTable(Runner r) throws Exception {
@@ -130,12 +129,12 @@ final class TeaConversation {
     long next = 0;
     long unreadableSince = 0;
     int lastCount = -1;
-    long roomSince = -1, lastKnown = SystemClock.elapsedRealtime();
+    long roomSince = -1, lastKnown = r.elapsed();
     while (true) {
       r.watch();
       boolean line = dialogueBox(r.v.pixels);
       if (r.has("teaDone") || (!line && r.first(RESULT, "相谈甚欢次数", "饮茶收获", "前往感应") != null)) {
-        roomSince = -1; lastKnown = SystemClock.elapsedRealtime();
+        roomSince = -1; lastKnown = r.elapsed();
         int count = resultCount(r.v);
         if (count >= 0 && count == lastCount) {
           r.log("喝茶 · 已确认 " + (answered + (tapped.isEmpty() ? 0 : 1))
@@ -144,15 +143,15 @@ final class TeaConversation {
         }
         lastCount = count;
         if (!"结算".equals(previous)) {
-          previous = "结算"; unreadableSince = SystemClock.elapsedRealtime();
+          previous = "结算"; unreadableSince = r.elapsed();
           r.progress("核对相谈甚欢次数");
         }
-        if (SystemClock.elapsedRealtime() - unreadableSince >= 15000)
+        if (r.elapsed() - unreadableSince >= 15000)
           throw new Exception("已到品茗结算，未能确认相谈甚欢次数");
         continue;
       }
       lastCount = -1;
-      long now = SystemClock.elapsedRealtime();
+      long now = r.elapsed();
       if (atTeaTable(r)) {
         if (roomSince < 0) {roomSince = now; r.progress("已回到茶室，核对品茗状态");}
         if (now - roomSince < (answered > 0 ? 1400 : 8000)) continue;
@@ -192,13 +191,13 @@ final class TeaConversation {
       if (!previous.equals(state)) {
         r.progress(state); r.log("喝茶 · " + state);
         previous = state; next = 0;
-        unreadableSince = SystemClock.elapsedRealtime();
+        unreadableSince = r.elapsed();
         // A blank portrait can also be the short transition into results.
         if (!choosing && !line && answered > 0) next = unreadableSince + 1400;
       }
-      if (choosing && button == null && SystemClock.elapsedRealtime() - unreadableSince >= 20000)
+      if (choosing && button == null && r.elapsed() - unreadableSince >= 20000)
         throw new Exception("无法核对" + name + "的选项文字");
-      if (button == null || SystemClock.elapsedRealtime() < next) continue;
+      if (button == null || r.elapsed() < next) continue;
       if (choice != null && attempts >= 5)
         throw new Exception("已核对「" + choice.label + "」，多次点选后仍停在同一题");
       r.navigate(button);
@@ -206,7 +205,7 @@ final class TeaConversation {
         tapped = choice.label; attempts++;
         allowed = replies.getOrDefault(tapped, options);
       }
-      next = SystemClock.elapsedRealtime() + (choosing ? 1200 : 650);
+      next = r.elapsed() + (choosing ? 1200 : 650);
     }
   }
 }

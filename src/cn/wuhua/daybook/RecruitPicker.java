@@ -2,7 +2,6 @@ package cn.wuhua.daybook;
 
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.os.SystemClock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,12 +36,12 @@ final class RecruitPicker {
     if (icon == null) icon = r.tpl("recruitTicket");
     if (icon == null) return -1;
     if (r.has("recruitNoTickets")) return 0;
-    return r.number(new Rect(icon.x + 22, icon.y - 16, icon.x + 100, icon.y + 17));
+    return r.number(r.v.anchored(new Rect(icon.x+22,icon.y-16,icon.x+100,icon.y+17),icon.x,icon.y));
   }
 
   int freeSlots() throws Exception {
     StringBuilder text = new StringBuilder();
-    for (Ocr.Word word : r.v.words(QUEUE)) text.append(word.text);
+    for (Ocr.Word word : r.v.words(r.v.anchored(QUEUE,640,360))) text.append(word.text);
     Matcher m = USED.matcher(text.toString().replaceAll("\\s", ""));
     return m.find() ? 4 - Integer.parseInt(m.group(1)) : -1;
   }
@@ -50,9 +49,9 @@ final class RecruitPicker {
   String finish(int free, int balance) throws Exception {
     int requested = r.p.optInt("summons", 1);
     int previous = -1, stable = 0, adjusted = -1, tries = 0;
-    long began = SystemClock.elapsedRealtime(), nextTap = 0;
+    long began = r.elapsed(), nextTap = 0;
     r.progress("核对可用队列和征集次数");
-    for (int frame = 0; frame < 60 && SystemClock.elapsedRealtime() - began < 25000; frame++) {
+    for (int frame = 0; frame < 60 && r.elapsed() - began < 25000; frame++) {
       r.watch();
       if (!open(r)) {
         stable = 0;
@@ -68,17 +67,17 @@ final class RecruitPicker {
         cancelIfOpen(r);
         return "跳过 · 没有可用队列或征集信不足";
       }
-      int count = r.number(COUNT);
+      int count = r.number(r.v.anchored(COUNT,640,360));
       if (count < 1 || count > 4) { stable = 0; continue; }
       stable = count == previous ? stable + 1 : 1;
       previous = count;
-      long now = SystemClock.elapsedRealtime();
+      long now = r.elapsed();
       if (stable < 2 || now < nextTap) continue;
       // The game also caps the selector when the ticket balance is hidden by an overlay.
       boolean capped = balance < 0 && count < target && adjusted == count && tries >= 2;
       if (count == target || capped) {
         Point ok = SweepResult.enabledRed(r, r.v.match("countOk", null));
-        if (ok == null) ok = SweepResult.enabledRed(r, r.v.match("duigou", new Rect(699,413,844,469)));
+        if (ok == null) ok = SweepResult.enabledRed(r, r.v.matchLayout("duigou", new Rect(699,413,844,469)));
         if (ok == null) continue;
         r.submit(ok);
         r.progress("已提交 " + count + " 次征集，等候队列更新");

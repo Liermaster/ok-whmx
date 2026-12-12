@@ -1,7 +1,6 @@
 package cn.wuhua.daybook;
 
 import android.graphics.Point;
-import android.os.SystemClock;
 import java.util.*;
 import org.json.*;
 
@@ -17,17 +16,6 @@ final class EventMaps {
   void inspect(String event, GameReader.Screen overview) throws Exception {
     String ed = g.editions.get(event);
 
-    // A new pass rebuilds this edition from confirmed reward pages. Incomplete scans leave gaps
-    // pending.
-    if (ed != null)
-      Discovery.remember(
-          g.store,
-          "audits",
-          event,
-          new JSONObject()
-              .put("name", event)
-              .put("edition", ed)
-              .put("round", UUID.randomUUID().toString()));
     boolean direct = !overview.stageLabels().isEmpty();
     if (direct) scanMap(event, overview);
     Set<String> known = new HashSet<>(), entrances = new LinkedHashSet<>();
@@ -39,6 +27,7 @@ final class EventMaps {
           && ed != null
           && ed.equals(st.optString("edition"))) known.add(st.optString("section"));
     }
+    for (Ocr.Word w : EventLayout.rightEntries(overview)) entrances.add(EventLayout.clean(w.text));
     for (Ocr.Word w : overview.words) {
       String name = EventLayout.clean(w.text);
       if (!name.equals(event)
@@ -48,7 +37,7 @@ final class EventMaps {
     if (entrances.isEmpty() && !direct) g.pending.add(event + "关卡入口");
     for (String branch : entrances) {
       GameReader.Screen top = g.sample();
-      if (!event.equals(top.title()) || !g.sections.contains(branch)) continue;
+      if (!event.equals(top.title())) { g.pending.add(branch + "入口"); continue; }
       Ocr.Word hit = null;
       for (Ocr.Word w : top.words)
         if (GameReader.Screen.inside(w, 10, 76, 1270, 675)
@@ -56,12 +45,16 @@ final class EventMaps {
           hit = w;
           break;
         }
-      if (hit == null || EventLayout.unique(top, branch) == null) {
+      if (hit == null) {
         g.pending.add(branch + "入口");
         continue;
       }
       GameReader.Screen stable = g.sample();
-      Ocr.Word confirm = EventLayout.unique(stable, branch);
+      Ocr.Word confirm = null;
+      for (Ocr.Word w : stable.words) if (EventLayout.clean(w.text).equals(branch)
+          && Math.abs(w.box.centerY()-hit.box.centerY())<12 && Math.abs(w.box.centerX()-hit.box.centerX())<12) {
+        confirm = w; break;
+      }
       if (!event.equals(stable.title())
           || confirm == null
           || Math.abs(confirm.box.centerX() - hit.box.centerX()) > 12
@@ -71,136 +64,226 @@ final class EventMaps {
       }
       r.progress("查看活动分区 · " + branch);
       g.requestedSection = branch;
+      g.observedMapTitle = "";
       r.touch(GameReader.center(confirm));
       GameReader.Screen map = waitMap(event, branch);
       if (map == null) {
         g.requestedSection = "";
         continue;
       }
-      if (!map.stageLabels().isEmpty()) scanMap(branch, map);
-      else g.pending.add(branch + "关卡布局");
+      if (!map.stageLabels().isEmpty() || !EventLayout.mapTabs(map).isEmpty()) scanMap(branch, map);
+      else if (EventLayout.entrance(branch, known)) g.pending.add(branch + "关卡未加载");
       GameReader.Screen end = g.sample();
       if (!branch.equals(end.title())) throw new Exception("分区已切换，已停止翻看");
       g.requestedSection = "";
+      g.currentTab = "";
       g.previous(end);
       g.waitPage(event);
     }
   }
 
   GameReader.Screen waitMap(String event, String branch) throws Exception {
-    long until = SystemClock.elapsedRealtime() + 6000;
+    long until = r.elapsed() + 6000;
     GameReader.Screen page;
     do {
       page = g.sample();
-      if (branch.equals(page.title())) return page;
+      // The section heading can appear before the cards and bottom tabs.
+      if (branch.equals(page.title()) && !page.stageLabels().isEmpty()) return page;
       r.sleep(160);
-    } while (SystemClock.elapsedRealtime() < until);
-    g.pending.add(branch + "页面布局");
+    } while (r.elapsed() < until);
+    if (branch.equals(page.title())) return page;
+    if (event.equals(page.title())) g.pending.add(branch + "入口未打开");
     if (!event.equals(page.title())) {
-      g.previous(page);
+      if (g.back(page)!=null) g.previous(page);
+      else if (!g.lastScene.equals("主页") && r.svc.inGame()) r.back();
+      else throw new Exception("无法确认活动分区的返回入口");
       g.waitPage(event);
     }
     return null;
   }
 
   void scanMap(String branch, GameReader.Screen initial) throws Exception {
-    Set<String> attempted = new HashSet<>(), tabs = new LinkedHashSet<>();
-    // Only consider tab words in the map's own bottom navigation bar.
-    for (Ocr.Word w : initial.words)
-      if (GameReader.Screen.inside(w, 315, 601, 960, 633)
-          && PublicUpdates.name(w.text.trim())
-          && w.text.trim().length() <= 6) tabs.add(w.text.trim());
+    Set<String> attempted = new HashSet<>();
+    List<Ocr.Word> tabs = EventLayout.mapTabs(initial);
+    String visibleTab = "";
+    for (Ocr.Word tab : tabs)
+      for (String name : initial.stageLabels()) if (name.startsWith(tab.text+"·")) visibleTab = tab.text;
+    g.currentTab = visibleTab;
     scanStrip(branch, attempted);
-    for (String tab : tabs) {
-      GameReader.Screen page = g.sample();
-      if (!branch.equals(page.title()) || page.stageLabels().isEmpty()) return;
-      Ocr.Word button = page.exact(tab, 315, 601, 960, 633);
-      if (button == null) continue;
-      r.touch(GameReader.center(button));
-      r.sleep(230);
+    for (Ocr.Word candidate : tabs) {
+      String tab = EventLayout.clean(candidate.text);
+      if (tab.equals(visibleTab)) continue;
+      if (!selectTab(branch, tab)) {
+        g.pending.add(tab + "分类未确认");
+        continue;
+      }
+      g.currentTab = tab;
       scanStrip(branch, attempted);
     }
+    g.currentTab = "";
+  }
+
+  private boolean selectTab(String branch, String tab) throws Exception {
+    for (int attempt=0; attempt<2; attempt++) {
+      GameReader.Screen before = g.sample();
+      if (!branch.equals(before.title())) throw new Exception("活动分类页面已切换");
+      Ocr.Word button = null;
+      for (Ocr.Word w : EventLayout.mapTabs(before)) if (tab.equals(w.text)) button=w;
+      if (button == null) return false;
+      Set<String> previous = before.stageLabels();
+      r.touch(GameReader.center(button));
+      r.sleep(360);
+      for (int read=0; read<3; read++) {
+        GameReader.Screen landed = awaitCards(branch);
+        if (!branch.equals(landed.title())) throw new Exception("未能确认活动分类");
+        Set<String> labels = landed.stageLabels();
+        for (String name : labels) if (name.startsWith(tab+"·")) return true;
+        if (!labels.isEmpty() && Collections.disjoint(labels, previous)) return true;
+        if (labels.isEmpty()) break;
+        r.sleep(170);
+      }
+    }
+    return false;
+  }
+
+  private GameReader.Screen awaitCards(String branch) throws Exception {
+    long until = r.elapsed()+5500;
+    GameReader.Screen page = g.sample();
+    while (r.elapsed()<until && (page.title().isEmpty() || branch.equals(page.title()))
+        && page.stageLabels().isEmpty()) {
+      r.sleep(180);
+      page = g.sample();
+    }
+    return page;
   }
 
   void scanStrip(String branch, Set<String> attempted) throws Exception {
-    Set<String> positions = new HashSet<>();
-    for (int page = 0; page < 24; page++) {
-      GameReader.Screen map = g.sample();
-      Set<String> nodes = map.stageLabels();
-      TreeMap<String, Integer> anchors = new TreeMap<>();
-      for (String node : nodes) anchors.put(node, map.node(node).box.centerX() / 36);
-      if (!map.title().equals(branch) || nodes.isEmpty() || !positions.add(anchors.toString()))
-        return;
-      for (String name : nodes) {
-        if (attempted.contains(name)) continue;
-        GameReader.Screen check = g.sample();
-        if (!check.title().equals(branch) || check.node(name) == null) continue;
-        attempted.add(name);
-        r.progress("核对关卡 · " + name);
-        r.touch(GameReader.center(check.node(name)));
-        long end = SystemClock.elapsedRealtime() + 4000;
-        GameReader.Screen next = g.sample();
-        while (!next.preparation()
-            && SystemClock.elapsedRealtime() < end
-            && (branch.equals(next.title()) || next.title().isEmpty())) {
-          r.sleep(120);
-          next = g.sample();
+    for (int direction : new int[]{1,-1}) {
+      Set<String> positions = new HashSet<>();
+      for (int page = 0; page < 24; page++) {
+        GameReader.Screen map = awaitCards(branch);
+        Set<String> nodes = map.stageLabels();
+        TreeMap<String, Integer> anchors = new TreeMap<>();
+        for (String node : nodes) {
+          Point at=GameReader.center(map.node(node));
+          anchors.put(node,(at.x/36)*32+at.y/36);
         }
-        if (branch.equals(next.title())) continue;
-        if (!next.title().equals("战前准备")) throw new Exception("当前关卡详情布局待适配，已停止翻看");
-        if (next.preparation()) {
-          Point rewardTab = g.rewardTab(next);
-          if (rewardTab != null) {
-            r.touch(rewardTab);
-            r.sleep(200);
+        if (!map.title().equals(branch)) throw new Exception("关卡地图已切换");
+        if (nodes.isEmpty()) { g.pending.add(branch + "关卡编号"); return; }
+        if (!positions.add(anchors.toString())) break;
+        for (String name : nodes) {
+          String attemptKey=g.currentTab + "/" + name + "/" + map.node(name).box.centerX()/100;
+          if (attempted.contains(attemptKey) || g.checkedStages.contains(g.stageKey(name))) continue;
+          GameReader.Screen check = g.sample();
+          if (!check.title().equals(branch) || check.node(name) == null) continue;
+          g.requestedStage = name;
+          r.progress("核对关卡 · " + name);
+          GameReader.Screen next = openNode(branch,name,check);
+          attempted.add(attemptKey);
+          if (branch.equals(next.title())) {
+            g.pending.add(name + "未进入战前页");
+            g.requestedStage = "";
+            continue;
           }
-          Set<Point> opened = new HashSet<>();
-          for (int j = 0; j < 18; j++) {
-            next = g.sample();
-            if (!next.title().equals("战前准备")) throw new Exception("战前页已切换");
-            if (g.checkedStages.contains(g.stageKey(name))) break;
-            Point pick = null;
-            for (Point slot : g.unidentified.keySet())
-              if (opened.add(slot)) {
-                pick = slot;
-                break;
+          g.pending.remove(name + "未进入战前页");
+          if (!next.title().equals("战前准备")) {
+            g.pending.add(name + "未确认可速通");
+            g.requestedStage = "";
+            g.previous(next);
+            g.waitPage(branch);
+            continue;
+          }
+          if (next.preparation()) {
+            Point rewardTab = g.rewardTab(next);
+            if (rewardTab != null) {
+              r.touch(rewardTab);
+              r.sleep(200);
+            }
+            Set<Point> opened = new HashSet<>();
+            for (int j = 0; j < 18; j++) {
+              next = g.sample();
+              if (!next.title().equals("战前准备")) throw new Exception("战前页已切换");
+              if (g.checkedStages.contains(g.stageKey(name))) break;
+              Point pick = null;
+              for (Point slot : g.unidentified.keySet())
+                if (opened.add(slot)) {
+                  pick = slot;
+                  break;
+                }
+              if (pick == null) {
+                if (j >= 3) break;
+                continue;
               }
-            if (pick == null) {
-              if (j >= 3) break;
-              continue;
+              r.touch(pick);
+              r.sleep(230);
+              GameReader.Screen tip = g.sample();
+              if (tip.itemTitle().isEmpty()) {
+                if (tip.prep()) continue;
+                throw new Exception("掉落物详情布局待确认，已停止翻看");
+              }
+              GameReader.Screen again = g.sample();
+              if (!tip.itemTitle().equals(again.itemTitle())) throw new Exception("掉落物名称未稳定");
+              r.xy(800, 470);
+              r.sleep(190);
             }
-            r.touch(pick);
-            r.sleep(230);
-            GameReader.Screen tip = g.sample();
-            if (tip.itemTitle().isEmpty()) {
-              if (tip.prep()) continue;
-              throw new Exception("掉落物详情布局待确认，已停止翻看");
-            }
-            GameReader.Screen again = g.sample();
-            if (!tip.itemTitle().equals(again.itemTitle())) throw new Exception("掉落物名称未稳定");
-            r.xy(800, 470);
-            r.sleep(190);
           }
+          if (!next.title().equals("战前准备")) throw new Exception("未确认战前返回入口");
+          if (g.checkedStages.contains(g.stageKey(name))) g.pending.remove(name + "掉落");
+          else if (next.preparation()) g.pending.add(name + "掉落");
+          g.requestedStage = "";
+          g.previous(next);
+          g.waitPage(branch);
         }
-        if (!next.title().equals("战前准备")) throw new Exception("未确认战前返回入口");
-        if (next.preparation() && !g.checkedStages.contains(g.stageKey(name)))
-          g.pending.add(name + "掉落");
-        g.previous(next);
-        g.waitPage(branch);
+        GameReader.Screen last = awaitCards(branch);
+        if (!last.title().equals(branch) || last.stageLabels().isEmpty()) return;
+        int minX = 1280, maxX = 0, minY = 720, maxY = 0;
+        for (String n : last.stageLabels()) {
+          Ocr.Word w = last.node(n);
+          minX = Math.min(minX, w.box.centerX());
+          maxX = Math.max(maxX, w.box.centerX());
+          minY = Math.min(minY, w.box.centerY());
+          maxY = Math.max(maxY, w.box.centerY());
+        }
+        if (maxY - minY > maxX - minX + 48) r.swipe(675, 400+126*direction, 675, 400-126*direction);
+        else r.swipe(660+158*direction, 402, 660-158*direction, 402);
+        r.sleep(250);
       }
-      GameReader.Screen last = g.sample();
-      if (!last.title().equals(branch) || last.stageLabels().isEmpty()) return;
-      int minX = 1280, maxX = 0, minY = 720, maxY = 0;
-      for (String n : last.stageLabels()) {
-        Ocr.Word w = last.node(n);
-        minX = Math.min(minX, w.box.centerX());
-        maxX = Math.max(maxX, w.box.centerX());
-        minY = Math.min(minY, w.box.centerY());
-        maxY = Math.max(maxY, w.box.centerY());
-      }
-      if (maxY - minY > maxX - minX + 48) r.swipe(675, 526, 675, 268);
-      else r.swipe(820, 402, 505, 402);
-      r.sleep(250);
     }
+  }
+
+  private GameReader.Screen openNode(String branch, String name, GameReader.Screen page) throws Exception {
+    for (int attempt=0; attempt<3; attempt++) {
+      Ocr.Word node=page.node(name);
+      if (node==null || !branch.equals(page.title())) return page;
+      Point hit=cardPoint(node,attempt,r.v);
+      if (hit==null) continue;
+      r.touch(hit);
+      boolean entered=false;
+      long until=r.elapsed()+3200;
+      int unchanged=0;
+      do {
+        r.sleep(170);
+        page=g.sample();
+        if (page.preparation()) return page;
+        if (!page.title().isEmpty() && !branch.equals(page.title()) && page.node(name)==null) break;
+        if (!entered && page.node(name)!=null) {
+          Ocr.Word detail=page.exact("进入关卡",500,340,1278,718);
+          if (detail==null) detail=page.exact("作战准备",500,340,1278,718);
+          if (detail!=null) { r.touch(GameReader.center(detail)); entered=true; }
+          else if (branch.equals(page.title()) && ++unchanged >= 3) break;
+        }
+      } while (r.elapsed()<until);
+    }
+    return page;
+  }
+
+  static Point cardPoint(Ocr.Word node, int attempt, Vision v) {
+    if (node == null) return null;
+    Point hit = GameReader.center(node);
+    // Some nameplates extend beyond the interactive illustration.
+    if (attempt % 3 == 1) hit.x -= Math.round(96*v.unitX());
+    if (hit.x < 18) return null;
+    if (attempt % 3 != 0) hit.y = Math.min(563, hit.y + Math.round(72*v.unitY()));
+    return hit;
   }
 }

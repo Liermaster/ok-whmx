@@ -43,7 +43,10 @@ final class ResearchScreen {
   };
   final Vision v;
   final JSONObject refs;
+  boolean splitMap;
   final Map<String, Vision.Patch> loaded = new HashMap<>();
+  private final Map<String, Vision.Patch> entryPatches = new HashMap<>();
+  private int entryWidth, entryHeight;
 
   ResearchScreen(Vision vision) throws Exception {
     v = vision;
@@ -96,6 +99,34 @@ final class ResearchScreen {
     return false;
   }
 
+  boolean targetBoss() throws Exception {
+    return has("bossName") || has("bossPortrait");
+  }
+
+  enum Difficulty { NORMAL, OTHER, UNKNOWN }
+
+  Difficulty bossDifficulty() {
+    // A selected tab has a dark background. Sample above and below the
+    // lettering on all three tabs to reject a dim overlay or moving panel.
+    int selected = -1;
+    for (int row = 0; row < 3; row++) {
+      int dark = 0, light = 0;
+      int center = 194 + row * 96;
+      for (int y = center - 26; y <= center + 26; y += 52) {
+        for (int x = 258; x <= 390; x += 12) {
+          int color = v.pixels[y * 1280 + x];
+          if (Color.red(color) < 90 && Color.green(color) < 85) dark++;
+          if (Color.red(color) > 155 && Color.green(color) > 145) light++;
+        }
+      }
+      if (light >= 18) continue;
+      if (dark < 18 || selected >= 0) return Difficulty.UNKNOWN;
+      selected = row;
+    }
+    if (selected < 0) return Difficulty.UNKNOWN;
+    return selected == 1 ? Difficulty.NORMAL : Difficulty.OTHER;
+  }
+
   int missingCombatSlots(int expected) throws Exception {
     int vacant = 0, restricted = 0;
     for (int i = 0; i < 6; i++) {
@@ -109,41 +140,114 @@ final class ResearchScreen {
 
   private static final Rect ENTRY_BUTTON = new Rect(937, 604, 1276, 710);
 
+  // On a full-bleed screen the title, theme list and start button may follow
+  // different edges. Read the individual control in game coordinates.
+  private Point entryMark(String key) throws Exception {
+    if (v.unitX() == 1f && v.unitY() == 1f) return has(key) ? center(key) : null;
+    if (entryWidth != v.viewW || entryHeight != v.viewH) {
+      entryPatches.clear();
+      entryWidth = v.viewW;
+      entryHeight = v.viewH;
+    }
+    Rect b = bounds(key);
+    Vision.Patch p = entryPatches.get(key);
+    if (p == null) {
+      try (InputStream in = v.ctx.getAssets().open("research/" + key + ".png")) {
+        Bitmap original = BitmapFactory.decodeStream(in);
+        Bitmap scaled = Bitmap.createScaledBitmap(original, Math.max(1, Math.round(original.getWidth()*v.unitX())),
+            Math.max(1, Math.round(original.getHeight()*v.unitY())), true);
+        p = new Vision.Patch(scaled);
+        if (original != scaled) original.recycle();
+        scaled.recycle();
+        entryPatches.put(key, p);
+      }
+    }
+    int edgeX = b.centerX() < 640 ? 0 : 1280, edgeY = b.centerY() < 360 ? 0 : 720;
+    for (int i = 0; i < 2; i++) {
+      Point top = v.anchored(b.left, b.top, i == 0 ? edgeX : 640, i == 0 ? edgeY : 360);
+      double best = .82;
+      Point hit = null;
+      for (int y = Math.max(0, top.y-4); y <= Math.min(720-p.h, top.y+4); y++)
+        for (int x = Math.max(0, top.x-4); x <= Math.min(1280-p.w, top.x+4); x++) {
+          double score = p.score(v.pixels, x, y);
+          if (score > best) { best = score; hit = new Point(x+p.w/2, y+p.h/2); }
+        }
+      if (hit != null) return hit;
+    }
+    return has(key) ? center(key) : null;
+  }
+
   Point entryButton(Page page) throws Exception {
     if (page == Page.THEME) {
-      if (has("enterTheme")) return center("enterTheme");
-      return v.text("进入主题", ENTRY_BUTTON, false);
+      Point enter = entryMark("enterTheme");
+      return enter != null ? enter : v.layoutText("进入主题", ENTRY_BUTTON, false);
     }
     if (page != Page.HUB) return null;
-    // A rewards panel leaves a dim copy of the main button visible behind it.
+    Point start = entryMark("hubStart");
+    if (start != null && litEntry(start)) return start;
+    for (Ocr.Word word : v.words(v.layoutArea(ENTRY_BUTTON))) {
+      String name = Vision.norm(word.text);
+      if (name.contains("研学启程") || name.contains("继续研学")) {
+        Point hit = new Point(word.box.centerX(), word.box.centerY());
+        if (litEntry(hit)) return hit;
+      }
+    }
+    for (int pivot : new int[]{1280,640}) {
+      Rect area = v.anchored(new Rect(988,632,1233,686), pivot, 720);
+      Point hit = new Point(area.centerX(), area.centerY());
+      if (litEntry(hit)) {
+        String line = line(area);
+        if (line.contains("研学启程") || line.contains("继续研学")) return hit;
+      }
+      if (v.unitX() == 1f) break;
+    }
+    return null;
+  }
+
+  // A rewards panel leaves a dim copy of the start button behind it.
+  private boolean litEntry(Point at) {
     int lit = 0;
-    for (int y = 645; y < 682; y += 4)
-      for (int x = 1020; x < 1201; x += 6) {
+    for (int dy = -15; dy <= 21; dy += 4)
+      for (int dx = -55; dx <= 125; dx += 6) {
+        int x = at.x + Math.round(dx * v.unitX()), y = at.y + Math.round(dy * v.unitY());
+        if (!Vision.ALL.contains(x,y)) continue;
         int z = v.pixels[y * 1280 + x];
         if (Color.red(z) > 165
             && Color.green(z) > 142
             && Color.red(z) > Color.green(z)
             && Color.green(z) > Color.blue(z)) lit++;
       }
-    if (lit < 75) return null;
-    if (has("hubStart")) return center("hubStart");
-    for (Ocr.Word word : v.words(ENTRY_BUTTON)) {
-      String name = Vision.norm(word.text);
-      if (name.contains("研学启程") || name.contains("继续研学"))
-        return new Point(word.box.centerX(), word.box.centerY());
-    }
-    // During the slide-in, OCR can merge the text with the short rules either side of it.
-    String line = line(new Rect(988, 632, 1233, 686));
-    return line.contains("研学启程") || line.contains("继续研学") ? new Point(1110, 660) : null;
+    return lit >= 75;
   }
 
-  boolean goldSelected() {
-    int white = 0;
-    for (int x = 100; x < 248; x += 4) {
-      int z = v.pixels[252 * 1280 + x];
-      if (Color.red(z) > 205 && Color.green(z) > 205 && Color.blue(z) > 195) white++;
+  Point goldTheme() throws Exception {
+    Point art = v.match("researchGoldCard", null);
+    if (art != null) return art;
+    Point label = entryMark("goldLabel");
+    if (label == null) label = v.layoutText("金银纪行", new Rect(0,234,269,394), false);
+    if (label == null) return null;
+    Point ref = center("goldLabel");
+    return new Point(label.x + Math.round((176-ref.x)*v.unitX()),
+        label.y + Math.round((305-ref.y)*v.unitY()));
+  }
+
+  boolean goldSelected() throws Exception {
+    return goldSelected(goldTheme());
+  }
+
+  boolean goldSelected(Point art) {
+    if (art == null) return false;
+    for (int dy = -56; dy <= -50; dy++) {
+      int y = art.y + Math.round(dy*v.unitY()), white = 0;
+      for (int dx = -76; dx < 72; dx += 4) {
+        int x = art.x + Math.round(dx*v.unitX());
+        if (!Vision.ALL.contains(x,y)) continue;
+        int z = v.pixels[y * 1280 + x];
+        if (Color.red(z) > 205 && Color.green(z) > 205 && Color.blue(z) > 195) white++;
+      }
+      if (white >= 22) return true;
     }
-    return white >= 22;
+    return false;
   }
 
   boolean roster() throws Exception {
@@ -151,9 +255,13 @@ final class ResearchScreen {
   }
 
   boolean mapLit() {
+    return mapLit(v.pixels);
+  }
+
+  static boolean mapLit(int[] pixels) {
     int bright = 0;
     for (int y = 17; y < 54; y += 2)
-      for (int x = 74; x < 133; x += 2) if (Color.green(v.pixels[1280 * y + x]) > 154) bright++;
+      for (int x = 74; x < 133; x += 2) if (Color.green(pixels[1280 * y + x]) > 154) bright++;
     return bright > 16;
   }
 
@@ -171,7 +279,8 @@ final class ResearchScreen {
       return Page.BATTLE;
     if (roster()) return Page.ROSTER;
     if (has("direction")) return Page.DIRECTION;
-    if (has("bossPanel")) return Page.BOSS;
+    if (has("bossPanel") || (has("bossPortrait") && (has("bossSlots") || has("bossAction"))))
+      return Page.BOSS;
     if (has("bossList")) return Page.BOSSES;
     if (has("draft") && has("cardOK")) return Page.DRAFT;
     if (has("award")) return Page.AWARD;
@@ -188,11 +297,16 @@ final class ResearchScreen {
       if (has("exchange")) return Page.EXCHANGE;
     }
     if (has("repairResult") && !mapLit()) return Page.REPAIR_RESULT;
-    if (mapLit() && has("map") && has("mapExit")) return Page.MAP;
+    if (splitMap || (mapLit() && has("map") && has("mapExit"))) return Page.MAP;
     if (has("prep") && has("prepStage")) return Page.PREP;
-    if (has("weekly")) return Page.WEEKLY;
-    if (has("hub")) return Page.HUB;
-    if (has("theme")) return Page.THEME;
+    if (entryMark("weekly") != null) return Page.WEEKLY;
+    if (entryMark("hub") != null) return Page.HUB;
+    if (v.unitX()<.985f || v.unitY()<.985f) {
+      for(Ocr.Word w:v.words(new Rect(25,0,318,77)))
+        if(Vision.norm(w.text).equals("金银纪行") && entryButton(Page.HUB)!=null) return Page.HUB;
+    }
+    if (entryMark("theme") != null) return Page.THEME;
+    if (entryButton(Page.THEME) != null && goldTheme() != null) return Page.THEME;
     if (has("guide")) return Page.GUIDE;
     return Page.UNKNOWN;
   }

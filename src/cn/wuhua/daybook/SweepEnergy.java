@@ -12,7 +12,6 @@ final class SweepEnergy {
     }
   }
 
-  private static final Rect COST = new Rect(1114, 648, 1153, 669);
   private final Runner r;
   private final int selectedCost;
   private int lastBalance = -1, lastCost = -1, attempts;
@@ -32,18 +31,54 @@ final class SweepEnergy {
   }
 
   int balance(boolean home) throws Exception {
-    Point icon = r.tpl(home ? "homeEnergyIcon" : "prepEnergyIcon");
+    String name = home ? "homeEnergyIcon" : "prepEnergyIcon";
+    Point icon = r.tpl(name);
     if (icon == null) return -1;
     Rect digits =
         home
-            ? new Rect(icon.x + 14, icon.y - 23, icon.x + 84, icon.y + 10)
-            : new Rect(icon.x + 16, icon.y - 12, icon.x + 80, icon.y + 14);
+            ? area(name, icon, 14, -23, 84, 10)
+            : area(name, icon, 16, -12, 80, 14);
     return readDigits(digits, false);
+  }
+
+  private Rect area(String name, Point icon, int l, int t, int rr, int b) {
+    boolean fitted = r.v.fittedMatches.contains(name) || r.v.matches.get(name) == null;
+    float sx = fitted ? r.v.unitX() : 1f, sy = fitted ? r.v.unitY() : 1f;
+    return new Rect(icon.x + Math.round(l*sx), icon.y + Math.round(t*sy),
+        icon.x + Math.round(rr*sx), icon.y + Math.round(b*sy));
+  }
+
+  Point costIcon() throws Exception {
+    Point chip = r.tpl("stageCostIcon");
+    if (chip != null) return chip;
+    // Some stages tint the energy icon. The adjacent Start label shares its button.
+    Point start = r.exact("开始", new Rect(977, 537, 1278, 719));
+    return start == null ? null : new Point(start.x - Math.round(108*r.v.unitX()),
+        start.y + Math.round(5*r.v.unitY()));
+  }
+
+  int stageCost(Point chip) throws Exception {
+    if (chip == null) return -1;
+    Rect digits = area("stageCostIcon", chip, 12, -11, 51, 11);
+    if (!Vision.ALL.contains(digits)) return -1;
+    int parsed = readDigits(digits, true);
+    // Low-contrast red 25 can lose its last digit in OCR. Verify both printed
+    // digits in the actual cost chip, independently of the configured price.
+    if ((parsed < 0 || parsed == 2) && r.v.match("sweepCost25", digits) != null) return 25;
+    if (parsed >= 0) return parsed;
+    Bitmap line = Bitmap.createBitmap(r.v.image, digits.left, digits.top, digits.width(), digits.height());
+    try {
+      String text = r.v.ocr.line(line).trim().replaceFirst("^[-−－]\\s*", "");
+      return text.matches("[0-9]{1,3}") ? Integer.parseInt(text) : -1;
+    } finally {
+      line.recycle();
+    }
   }
 
   private int readDigits(Rect area, boolean cost) throws Exception {
     // Isolate the number from its icon, refill button and (at home) the capacity below it.
     // Unaffordable costs use dark red type on black. Restore contrast before OCR.
+    if (area.isEmpty() || !Vision.ALL.contains(area)) return -1;
     int w = area.width(), h = area.height();
     int[] text = new int[w * h];
     Rect ink = new Rect();
@@ -79,9 +114,13 @@ final class SweepEnergy {
     if (r.homeScreen() && balance(true) == before) throw insufficient(before, selectedCost);
   }
 
-  private boolean grayButton() {
-    for (int x : new int[] {992, 1073}) {
-      for (int y : new int[] {642, 666}) {
+  private boolean grayButton(Point chip) {
+    if (chip == null) return false;
+    Rect corners = area("stageCostIcon", chip, -110, -17, -29, 7);
+    if (!Vision.ALL.contains(corners.left, corners.top) || !Vision.ALL.contains(corners.right, corners.bottom))
+      return false;
+    for (int x : new int[] {corners.left, corners.right}) {
+      for (int y : new int[] {corners.top, corners.bottom}) {
         int pixel = r.v.pixels[y * 1280 + x];
         int red = Color.red(pixel), green = Color.green(pixel);
         if (red < 56
@@ -101,10 +140,9 @@ final class SweepEnergy {
 
   boolean ready() throws Exception {
     int current = balance(false);
-    int cost = readDigits(COST, true);
-    // Thin white digits on enabled buttons can lose strokes during contrast conversion.
-    if (cost < 0 && r.number(COST) == selectedCost) cost = selectedCost;
-    boolean disabled = grayButton();
+    Point chip = costIcon();
+    int cost = stageCost(chip);
+    boolean disabled = grayButton(chip);
     boolean stable =
         current >= 0
             && cost >= 0
@@ -115,7 +153,11 @@ final class SweepEnergy {
     lastCost = cost;
     lastDisabled = disabled;
     if (!stable) {
-      if (++attempts >= 5) throw new Exception("战前体力余额或单次消耗未读清，已停止刷取");
+      if (++attempts >= 6) {
+        String missing = current < 0 && cost < 0 ? "体力余额和单次消耗"
+            : current < 0 ? "右上角体力余额" : cost < 0 ? "开始按钮旁的单次消耗" : "连续两次体力读数";
+        throw new Exception(missing + "未能确认，未提交速通");
+      }
       return false;
     }
     attempts = 0;

@@ -27,7 +27,7 @@ final class FieldPreview {
 
   static Point dispatch(Runner r) throws Exception {
     Point button = r.tpl("fieldDispatch");
-    if (button == null) button = r.v.match("tongyiwaiqin", CONTROLS);
+    if (button == null) button = r.v.matchLayout("tongyiwaiqin", CONTROLS);
     if (button == null) button = r.menu(CONTROLS, "统一外勤", Arrays.asList("统一外勤", "统一召回", "一键领取"));
     if (button == null) return null;
     // The dimmed map remains visible behind the preview and reward dialogs.
@@ -55,24 +55,36 @@ final class FieldPreview {
 
   static FieldPreview read(Runner r, Point anchor) throws Exception {
     if (anchor == null) return null;
+    float sx = r.v.unitX(), sy = r.v.unitY();
+    if (Math.min(sx, sy) < .985f) {
+      FieldPreview fit = read(r, anchor, sx, sy);
+      if (fit != null) return fit;
+    }
+    return read(r, anchor, 1, 1);
+  }
+
+  private static FieldPreview read(Runner r, Point anchor, float sx, float sy) throws Exception {
     int[] recognized = new int[4];
+    int[] centers = new int[4];
     int selected = -1, valid = 0, highlighted = 0;
     for (int i = 0; i < HOURS.length; i++) {
-      int x = anchor.x + 192 + 188 * i, y = anchor.y;
-      if (x < 75 || x > 1205 || y < 20 || y > 690) return null;
+      int x = centers[i] = anchor.x + Math.round((192 + 188 * i) * sx), y = anchor.y;
+      int tw = Math.max(1, Math.round(53 * sx)), th = Math.max(1, Math.round(15 * sy));
+      int margin = Math.round(64 * sx) + 1;
+      if (x < margin || x >= 1280 - margin || y < th || y + th >= 720) return null;
       int votes = 0;
       for (int dx : new int[] {-63, -57, 53, 61})
         for (int dy : new int[] {-6, 0, 6}) {
-          int c = r.v.pixels[(y + dy) * 1280 + x + dx];
+          int c = r.v.pixels[(y + Math.round(dy * sy)) * 1280 + x + Math.round(dx * sx)];
           if (Color.green(c) > Color.red(c) + 5 && Color.green(c) > Color.blue(c) + 45) votes++;
         }
       if (votes >= 8) {
         selected = i;
         highlighted++;
       }
-      Bitmap tile = Bitmap.createBitmap(r.v.image, x - 53, y - 15, 106, 31);
+      Bitmap tile = Bitmap.createBitmap(r.v.image, x - tw, y - th, 2 * tw, 2 * th + 1);
       try {
-        recognized[i] = hour(r.v.ocr.line(tile));
+        recognized[i] = hour(r.v.ocr.line(tile, .32f, sy / sx));
       } finally {
         tile.recycle();
       }
@@ -81,15 +93,17 @@ final class FieldPreview {
     }
     // An unreadable label can only use its place in the fixed row when the other three agree.
     if (valid < 2 || highlighted > 1) return null;
-    return new FieldPreview(anchor, recognized, valid, selected);
+    return new FieldPreview(anchor, centers, recognized, valid, selected);
   }
 
   final Point row;
+  final int[] centers;
   final int[] recognized;
   final int valid, selected;
 
-  private FieldPreview(Point row, int[] recognized, int valid, int selected) {
+  private FieldPreview(Point row, int[] centers, int[] recognized, int valid, int selected) {
     this.row = row;
+    this.centers = centers;
     this.recognized = recognized;
     this.valid = valid;
     this.selected = selected;
@@ -98,7 +112,7 @@ final class FieldPreview {
   Point option(int hours) {
     for (int i = 0; i < HOURS.length; i++)
       if (HOURS[i] == hours && (recognized[i] == hours || valid == 3))
-        return new Point(row.x + 192 + 188 * i, row.y);
+        return new Point(centers[i], row.y);
     return null;
   }
 

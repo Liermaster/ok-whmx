@@ -18,6 +18,8 @@ final class CatFinder {
   private int pass;
   final CatCover cover;
   final DeskJump deskJump;
+  private final UnderDeskCat underDesk;
+  private final TeaSillCat teaSill;
   private final CatSites sites;
   private final CatFace restingFace;
   private final CatCoil curledTail;
@@ -111,6 +113,8 @@ final class CatFinder {
       throws Exception {
     cover = room.equals("办公室") ? new CatCover(c) : null;
     deskJump = cover == null ? null : new DeskJump(c);
+    underDesk = cover == null ? null : new UnderDeskCat(c);
+    teaSill = room.equals("茶室") ? new TeaSillCat(c) : null;
     sites = new CatSites(c,room);
     this.restingFace = restingFace;
     this.curledTail = curledTail;
@@ -175,6 +179,16 @@ final class CatFinder {
     return sites.shelfCat(pixels, SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
   }
 
+  Point underDeskCat(int[] pixels) {
+    return underDesk == null ? null : underDesk.locate(pixels,
+        SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
+  }
+
+  Point teaSillCat(int[] pixels) {
+    return teaSill == null ? null : teaSill.locate(pixels,
+        SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
+  }
+
   void resetView() {
     sites.resetView();
     if (deskJump != null) deskJump.reset();
@@ -217,9 +231,15 @@ final class CatFinder {
   Point locate(int[] pixels, long stamp) {
     long now = SystemClock.uptimeMillis();
     Point reject = now - tappedTime < 450 ? tapped : null;
+    if (teaSill != null) {
+      Point sleeping = teaSill.locate(pixels, reject);
+      if (sleeping != null) { last = null; return sleeping; }
+    }
     Point shelf = sites.shelfCat(pixels, reject);
     if (shelf != null) { last = null; return shelf; }
     if (deskJump != null) {
+      Point below = underDesk.locate(pixels, reject);
+      if (below != null) { last = null; return below; }
       Point hopping = deskJump.locate(pixels, stamp, reject);
       if (deskJump.matched) { last = null; return hopping; }
     }

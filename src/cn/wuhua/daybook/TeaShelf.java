@@ -5,7 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -115,14 +114,14 @@ final class TeaShelf {
   int selectMaximum() throws Exception {
     runner.progress("选择" + tea + "的最大份数");
     int before = -1, previous = -1, stable = 0, receipts = 0;
-    long settleUntil = 0, started = SystemClock.elapsedRealtime();
-    while (SystemClock.elapsedRealtime() - started < 20000) {
+    long settleUntil = 0, started = runner.elapsed();
+    while (runner.elapsed() - started < 20000) {
       runner.watch();
       Point card = selected();
       if (card == null) { stable = 0; continue; }
       Rect counter = new Rect(card.x-23, 596, card.x+24, 648);
       int n = runner.number(counter);
-      long now = SystemClock.elapsedRealtime();
+      long now = runner.elapsed();
       if (n < 1 || n > 99 || now < settleUntil) { stable = 0; continue; }
       stable = n == previous ? stable + 1 : 1;
       previous = n;
@@ -135,7 +134,7 @@ final class TeaShelf {
       if (max == null) continue;
       if (receipts == 0) before = n;
       if (SweepResult.tapNavigation(runner, max)) receipts++;
-      settleUntil = SystemClock.elapsedRealtime() + 850;
+      settleUntil = runner.elapsed() + 850;
       stable = 0;
     }
     throw new Exception("未能核对" + tea + "的最大份数");
@@ -182,9 +181,9 @@ final class TeaShelf {
       if (leaf != null) {
         Point ready = confirm(leaf);
         if (ready != null) return ready;
-        if (SystemClock.elapsedRealtime() >= nextTap) {
+        if (runner.elapsed() >= nextTap) {
           runner.navigate(new Point(leaf.centerX(),leaf.centerY()));
-          nextTap = SystemClock.elapsedRealtime() + 1100;
+          nextTap = runner.elapsed() + 1100;
         }
         continue;
       }

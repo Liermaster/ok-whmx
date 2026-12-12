@@ -66,7 +66,7 @@ final class TaskRewards {
     }
     if (!r.homeScreen()) return null;
     Point button = r.first(HOME_TASK, "@homeTaskLabel", "@homeTasks", "=任务");
-    return button != null ? button : r.v.match("renwu", HOME_TASK);
+    return button != null ? button : r.v.matchLayout("renwu", HOME_TASK);
   }
 
   private Point active() throws Exception {
@@ -133,7 +133,7 @@ final class TaskRewards {
   // An inactive milestone has either a question mark or a claimed stamp.
   // Inspect each visible card before dismissing a list of unfinished tasks.
   private boolean noRewards() throws Exception {
-    if (r.v.match("taskProgressArrow", ARROWS) == null) return false;
+    if (r.v.matchLayout("taskProgressArrow", ARROWS) == null) return false;
     for (int left : new int[]{326,571,817,1062}) {
       Rect header = new Rect(left,70,Math.min(1260,left+223),166);
       if (r.v.match("taskLockedQuestion",header)==null
@@ -149,6 +149,13 @@ final class TaskRewards {
       return new Point(target.centerX(),target.centerY());
     }
     return onPage(r) ? tabButton(r,weekly) : entry();
+  }
+
+  boolean selected() throws Exception {return active()!=null;}
+  void openList() throws Exception {
+    r.home(false,true);
+    r.openPage("任务",this::entry,()->onPage(r)?new Point():null);
+    r.openPage(tab+"任务",this::otherTab,this::active);
   }
 
   String collect() throws Exception {
@@ -180,12 +187,12 @@ final class TaskRewards {
       if (r.first(BAR,"全部已领取","无可领取","暂无可领","没有可领取")!=null)
         return receivedRow ? "奖励已领取" : "跳过 · 当前没有可领取奖励";
 
-      Point button=r.v.match("quanbulingqu",BAR);
+      Point button=r.v.matchLayout("quanbulingqu",BAR);
       if (button==null) button=r.exact("全部领取",BAR);
       boolean all=green(button);
       boolean rowBand=!all && hasClaimBand();
       if (!all) {
-        button=r.v.match("taskRowClaim",ROW_BUTTONS);
+        button=r.v.matchLayout("taskRowClaim",ROW_BUTTONS);
         if (button==null && rowBand) button=r.exact("领取",ROW_BUTTONS);
       }
       if (green(button)) {

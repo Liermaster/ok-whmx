@@ -20,8 +20,7 @@ final class Store {
     "daily",
     "weekly",
     "guild",
-    "gift",
-    "inventory"
+    "gift"
   };
   static final String[] LABELS = {
     "通识外勤",
@@ -36,12 +35,12 @@ final class Store {
     "领取每日任务奖励",
     "领取周常任务奖励",
     "行会签到",
-    "每日免费礼包",
-    "识别材料库存"
+    "每日免费礼包"
   };
   static final String DEFAULT_GAME = "com.cipaishe.laigu";
   final SharedPreferences prefs;
   final Context context;
+  EventUpdate eventUpdate;
 
   Store(Context c) {
     context = c;
@@ -58,6 +57,7 @@ final class Store {
     if (order == null) order = new JSONArray(Arrays.asList(IDS));
     for (int i = 0; i < order.length(); i++) {
       String id = order.optString(i);
+      if ("inventory".equals(id)) continue;
       boolean member = COMPANY_TASKS.contains(id);
       if (children && !member) continue;
       String item = member && !children ? COMPANY : id;
@@ -115,6 +115,7 @@ final class Store {
   static JSONObject fresh(String name) {
     JSONObject p = new JSONObject();
     put(p, "name", name);
+    TrialProject.upgradeRoster(p);
     put(p, "pkg", DEFAULT_GAME);
     put(p, "order", new JSONArray(Arrays.asList(IDS)));
     put(p, "enabled", new JSONObject());
@@ -136,6 +137,7 @@ final class Store {
       if (profiles.length() == 0) profiles.put(fresh("账号一"));
       for (int i = 0; i < profiles.length(); i++) {
         JSONObject profile = profiles.getJSONObject(i);
+        TrialProject.upgradeRoster(profile);
         JSONArray old = profile.optJSONArray("order"), order = new JSONArray();
         Set<String> remaining = new LinkedHashSet<>(Arrays.asList(IDS));
         if (old != null)
@@ -284,7 +286,6 @@ final class Store {
 
   static boolean enabled(JSONObject p, String id) {
     JSONObject flags = p.optJSONObject("enabled");
-    boolean fallback = !id.equals("inventory");
-    return flags == null ? fallback : flags.optBoolean(id, fallback);
+    return !"inventory".equals(id) && (flags == null || flags.optBoolean(id, true));
   }
 }

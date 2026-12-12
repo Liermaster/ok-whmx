@@ -20,7 +20,7 @@ final class TeaNote {
         throw new JSONException("契合对话请按「题目 → 正确回答」填写");
       branches.put(new JSONArray().put(pair[0]).put(pair[1]));
     }
-    if (topics.length() == 0 || branches.length() == 0) throw new JSONException("请填写相知话题和契合对话");
+
     return new JSONObject()
         .put("name", name)
         .put("topics", topics)

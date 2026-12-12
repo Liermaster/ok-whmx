@@ -15,6 +15,8 @@ class Runner {
   final JSONObject p;
   final long token;
   Vision v;
+  ResearchViewport researchViewport;
+  StockViewport stockViewport;
   final Store store;
   long nextRead;
   Set<String> eventReturnLabels;
@@ -45,18 +47,58 @@ class Runner {
   }
 
   void shot() throws Exception {
-    sleep(Math.max(0, nextRead - SystemClock.elapsedRealtime()));
     String previous = svc.detail;
-    Bitmap frame = captureFrame();
-    boolean rotating = frame.getWidth() < frame.getHeight();
-    if (rotating) progress("等待游戏切换到横屏");
-    while (frame.getWidth() < frame.getHeight()) {
-      frame.recycle();
-      sleep(300);
-      frame = captureFrame();
+    boolean interrupted = false, firstClear = false, rotating = false;
+    while (true) {
+      sleep(Math.max(0, nextRead - SystemClock.elapsedRealtime()));
+      Bitmap frame = captureFrame();
+      Rect game = Vision.viewport(frame);
+      if (game.width() < game.height() && !svc.portraitDialogOnLandscape) {
+        if(!rotating)progress("等待游戏切换到横屏");
+        rotating = true;
+        frame.recycle();
+        sleep(300);
+        continue;
+      }
+      Rect taskView = game;
+      if (stockViewport != null) taskView = stockViewport.locate(frame, game);
+      if (researchViewport != null) taskView = researchViewport.locate(frame, taskView);
+      // A wide or tablet task can use a smaller panel. Check for the poster on the entire
+      // game first, including any part outside that panel.
+      Bitmap taskFrame = taskView.equals(game) ? null
+          : Bitmap.createBitmap(frame, taskView.left, taskView.top, taskView.width(), taskView.height());
+      try {
+        v.frame(frame, game, svc.portraitDialogOnLandscape);
+        v.left += svc.shotCrop.left;
+        v.top += svc.shotCrop.top;
+        if (connection.hold(this)) {
+          interrupted=true;
+          firstClear=true; // hold already verifies two clear full-game frames
+          continue;
+        }
+        if (poster.handle(this, PosterNotice.closeButton(v))) {
+          interrupted = true;
+          firstClear = false;
+          sleep(350);
+          continue;
+        }
+        if (interrupted && !firstClear) {
+          firstClear = true;
+          sleep(180);
+          continue;
+        }
+        if (taskFrame != null) {
+          v.frame(taskFrame, new Rect(0,0,taskFrame.getWidth(),taskFrame.getHeight()));
+          taskFrame = null;
+          v.left += taskView.left + svc.shotCrop.left;
+          v.top += taskView.top + svc.shotCrop.top;
+        }
+        if (interrupted || rotating) progress(previous);
+        return;
+      } finally {
+        if (taskFrame != null) taskFrame.recycle();
+      }
     }
-    v.frame(frame);
-    if (rotating) progress(previous);
   }
 
   Bitmap captureFrame() throws Exception {
@@ -107,15 +149,17 @@ class Runner {
   }
 
   Point txt(String s, Rect roi) throws Exception {
-    return v.text(s, roi, false);
+    return v.layoutText(s, roi, false);
   }
 
   Point exact(String s, Rect roi) throws Exception {
-    return v.text(s, roi, true);
+    return v.layoutText(s, roi, true);
   }
 
   Point menu(Rect area, String label, Collection<String> alternatives) throws Exception {
     Ocr.Word w = MenuText.word(v.words(area), label, alternatives);
+    Rect projected=v.layoutArea(area);
+    if(w==null && !projected.equals(area)) w=MenuText.word(v.words(projected),label,alternatives);
     return w == null ? null : new Point(w.box.centerX(), w.box.centerY());
   }
 
@@ -140,16 +184,17 @@ class Runner {
     Point read() throws Exception;
   }
 
+  final PosterNotice poster = new PosterNotice();
   final LoginNotice loginNotice = new LoginNotice();
-  final SweepResult.Connection connection = new SweepResult.Connection();
+  final GameConnection connection = new GameConnection();
+
+  long elapsed() { return connection.elapsed(); }
 
   // Each check uses a fresh frame. A connection dialog takes priority over controls behind it.
   void watch() throws Exception {
-    do {
-      svc.check(token);
-      shot();
-      svc.check(token);
-    } while (connection.handle(this));
+    svc.check(token);
+    shot();
+    svc.check(token);
   }
 
   Point await(String label, ScreenButton button) throws Exception {
@@ -178,7 +223,12 @@ class Runner {
 
   // Only a positively identified, non-consuming control may be retried on its original page.
   void openPage(String name, ScreenButton source, ScreenButton destination) throws Exception {
+    openPage(name, source, destination, 0);
+  }
+
+  void openPage(String name, ScreenButton source, ScreenButton destination, long timeout) throws Exception {
     progress("等待" + name);
+    long started = elapsed(), epoch = svc.focusEpoch;
     int attempts = 0, stable = 0;
     long nextTap = 0, nextCheck = 0;
     boolean blocked = false;
@@ -189,6 +239,12 @@ class Runner {
         log("页面已确认 · " + name);
         return;
       }
+      if (epoch != svc.focusEpoch) {
+        epoch = svc.focusEpoch;
+        started = elapsed();
+      }
+      if (timeout > 0 && elapsed() - started >= timeout)
+        throw new Exception("未能确认" + name + "页面，请检查游戏画面是否被遮挡");
       Point here = source.read();
       if (here == null || previous == null
           || Math.abs(here.x - previous.x) > 14 || Math.abs(here.y - previous.y) > 14) stable = 0;
@@ -197,7 +253,7 @@ class Runner {
         if (!blocked && p.optBoolean("popups", true)) closeNotice();
         continue;
       }
-      long now = SystemClock.elapsedRealtime();
+      long now = elapsed();
       if (++stable < (attempts == 0 ? 1 : 3) || now < nextTap) continue;
       if (attempts >= 2 && now >= nextCheck) {
         TouchCheck.Result receipt = checkNavigationTouch(here);
@@ -221,7 +277,7 @@ class Runner {
       if (blocked) continue;
       navigate(here);
       if (++attempts <= 3) log("导航 · 已点「" + name + "」第 " + attempts + " 次");
-      nextTap = SystemClock.elapsedRealtime() + Math.min(5000L, attempts * 1300L);
+      nextTap = elapsed() + Math.min(5000L, attempts * 1300L);
       stable = 0;
     }
   }
@@ -259,9 +315,9 @@ class Runner {
     while (true) {
       if (rewardVisible()) {
         clear = 0;
-        if (SystemClock.elapsedRealtime() >= nextTap) {
-          navigate(new Point(1120, 555));
-          nextTap = SystemClock.elapsedRealtime() + 1500;
+        if (elapsed() >= nextTap) {
+          navigate(v.anchored(1120,555,1280,720));
+          nextTap = elapsed() + 1500;
         }
       } else if (++clear == 2) return;
       watch();
@@ -295,7 +351,7 @@ class Runner {
     if (signPanel() || has("sweepDialog") || has("recruitCount")) return false;
     Point close = first(TOP, "@cha_x_big", "@cha_tanchuang", "@cha_x", "@ks_cha", "@tc_cha");
     if (close == null) return false;
-    if (first(ALL, "公告", "活动说明", "更新说明", "今日不再提示", "网络连接不佳") != null) {
+    if (first(ALL, "公告", "活动说明", "更新说明", "今日不再提示") != null) {
       touch(close);
       return true;
     }
@@ -331,7 +387,7 @@ class Runner {
       if (arrived != null && arrived.read() != null) return;
       if (loginNotice.handle(this)) continue;
       if (HomeMenu.preview(v)) {
-        navigate(new Point(55, 32));
+        navigate(v.anchored(55,32,0,0));
         sleep(550);
         continue;
       }
@@ -359,26 +415,26 @@ class Runner {
       if (cancelSweep != null) {
         if (lastSweepCancel == null
             || Math.abs(lastSweepCancel.x - cancelSweep.x) > 70
-            || SystemClock.elapsedRealtime() - sweepCancelledAt >= 1300) {
+            || elapsed() - sweepCancelledAt >= 1300) {
           touch(cancelSweep);
           lastSweepCancel = cancelSweep;
-          sweepCancelledAt = SystemClock.elapsedRealtime();
+          sweepCancelledAt = elapsed();
         }
         continue;
       }
       boolean notices = has("eventPage") || exact("运营活动", new Rect(65, 5, 217, 58)) != null;
-      Point back = notices ? new Point(55, 32) : tpl("readEventBack");
+      Point back = notices ? v.anchored(55,32,0,0) : tpl("readEventBack");
       String page = notices ? "运营活动" : back == null ? "" : eventReturnTitle();
       stablePage = !page.isEmpty() && page.equals(previousPage) ? stablePage + 1 : 1;
       previousPage = page;
       if (!page.isEmpty()) {
         if (!page.equals(lastPage)) returnAttempts = 0;
-        if (returnAttempts == 0 || stablePage >= 2 && SystemClock.elapsedRealtime() - lastReturn >= 1500) {
+        if (returnAttempts == 0 || stablePage >= 2 && elapsed() - lastReturn >= 1500) {
           navigate(back);
           lastPage = page;
           returnAttempts++;
           stablePage = 0;
-          lastReturn = SystemClock.elapsedRealtime();
+          lastReturn = elapsed();
         }
         continue;
       }
@@ -388,7 +444,7 @@ class Runner {
         continue;
       }
       if (homeScreen()) return;
-      if (lastReturn > 0 && SystemClock.elapsedRealtime() - lastReturn < 1300) continue;
+      if (lastReturn > 0 && elapsed() - lastReturn < 1300) continue;
       if (rewardVisible()) {
         dismissReward();
         continue;
@@ -408,7 +464,7 @@ class Runner {
       Point h = first(TOP, "@zhuye", "@zhuye1", "@zhuye2");
       if (h != null) {
         navigate(h);
-        lastReturn = SystemClock.elapsedRealtime();
+        lastReturn = elapsed();
         continue;
       }
       if (first(
@@ -466,6 +522,18 @@ class Runner {
     stage("连接游戏", "加载文字识别");
     try (Ocr o = new Ocr(svc)) {
       v = new Vision(svc, o);
+      if (p.optBoolean("eventBattle") && !p.optBoolean("eventOnly")) {
+        endDetail = new EventCombat(this).run();
+        endTitle = "自动活动完成";
+        log(endTitle+" · "+endDetail);
+        return;
+      }
+      if (p.optBoolean("trialOnly")) {
+        endDetail = new TrialRun(this).run();
+        endTitle = "自动试炼完成";
+        log(endTitle + " · " + endDetail);
+        return;
+      }
       if (p.optBoolean("researchOnly")) {
         endDetail = new ResearchRun(this).run();
         endTitle = "自动研学完成";
@@ -494,6 +562,26 @@ class Runner {
               ? (gate.manual ? "已在游戏内确认账号" : "已确认手机号")
               : "主界面昵称已匹配 · " + gate.matchedNickname;
       log(identity + " · " + Phones.mask(p.optString("phone")));
+      String extra=p.optString("growthAction");
+      if(!extra.isEmpty()){
+        boolean archive=extra.equals("dress")||extra.equals("awaken");
+        endDetail=archive?new WardrobeScan(this).run(extra):new GrowthRun(this).run(extra.equals("preview"));
+        endTitle=archive?"资料检查结束":extra.equals("preview")?"材料检查结束":"培养结束";
+        log(endTitle+" · "+endDetail);
+        return;
+      }
+      if (p.optBoolean("weeklyOnly") || p.optBoolean("favorOnly")) {
+        if(p.optBoolean("favorOnly")){
+          stage("检查好感度","读取器者详情和感应进度");
+          endDetail=new FavorBook(this).manual();
+          endTitle="好感度检查结束";
+        }else{
+          endDetail=new WeeklyRun(this).run();
+          endTitle=p.optBoolean("weeklyScan")?"周常检查结束":"周常执行结束";
+        }
+        log(endTitle+" · "+endDetail);
+        return;
+      }
       if (p.optBoolean("accountOnly")) {
         endDetail = gate.matchedNickname.isEmpty() ? "当前游戏账号已核对" : "已认出 " + gate.matchedNickname;
         log("账号核对完成");
@@ -586,7 +674,8 @@ class Runner {
       if (RecruitPicker.open(this)) return new RecruitPicker(this).finish(-1, -1);
     }
     if (TaskRewards.isRewardTask(id)) home(false, true);
-    else if (!previousCompany || !member) home();
+    else if (!member) home();
+    else if (!previousCompany) home(false, false, this::overviewReady);
     String result = execute(id);
     if ("stamina".equals(id) && result.startsWith("跳过 · ")) home();
     if ("guild".equals(id)) GuildAttendance.leave(this);
@@ -597,8 +686,6 @@ class Runner {
 
   String execute(String id) throws Exception {
     switch (id) {
-      case "inventory":
-        return new StockScanner(this).scan();
       case "field":
         return field();
       case "collect":
@@ -636,43 +723,52 @@ class Runner {
 
   Point companyEntry() throws Exception {
     Point label = first(COMPANY_CARD, "@homeCompanyRed", "@homeCompany");
-    if (label == null) label = v.match("paiqiangongsi", COMPANY_CARD);
+    if (label == null) label = v.matchLayout("paiqiangongsi", COMPANY_CARD);
     if (label == null) label = menu(COMPANY_CARD, "派遣公司");
     return label == null ? null : new Point(label.x, Math.min(515, label.y + 62));
   }
 
   boolean companyOverview() throws Exception {
-    if (senseResult()) return false;
+    if (senseResult() || rewardVisible() || machinePanel() != null) return false;
+    Point order = tpl("companyOrderMark"), guide = tpl("companyGuideMark");
+    boolean rail = order != null && guide != null
+        && Math.abs(order.x - guide.x) < 18 && guide.y - order.y > 70;
+    if (rail || ((order != null || guide != null) &&
+        (companyHeading() || exact("快捷前往", new Rect(0, 525, 299, 718)) != null))) return true;
+    if ((has("overview") || companyHeading()) && CompanyDoors.hasMapSigns(v)) return true;
     // The map heading shares its back arrow and plaque with room titles.
     if (has("officeRoomTitle") || has("officeRoomLight") || has("workshopRoomTitle") || has("teaRoomMark"))
       return false;
-    if (has("overview") && CompanyDoors.hasMapSigns(v)) return true;
     Rect controls = new Rect(941, 574, 1279, 719);
-    if (v.match("shouquziyuan", controls) != null && v.match("huoquganying", controls) != null)
+    if (v.matchLayout("shouquziyuan", controls) != null && v.matchLayout("huoquganying", controls) != null)
       return true;
     return menu(new Rect(30, 3, 204, 66), "派遣公司") != null
         && (menu(controls, "收取资源") != null || menu(controls, "获取感应") != null);
   }
 
+  private boolean companyHeading() throws Exception {
+    return exact("派遣公司", new Rect(17, 0, 270, 84)) != null;
+  }
+
   Point machinePanel() throws Exception {
-    return v.match("companyMachineTitle", new Rect(770,80,1090,200));
+    return v.matchLayout("companyMachineTitle", new Rect(770,80,1090,200));
   }
 
   Point companyReturn() throws Exception {
     if (senseResult()) return senseDismissPoint();
+    if (has("teaDone") && txt("品茗", TOP) != null) return v.anchored(55,32,0,0);
+    if (rewardVisible()) return v.anchored(1120,555,1280,720);
+    if (machinePanel() != null) return v.anchored(1184,541,640,360);
+    if (companyHeading() || tpl("companyOrderMark") != null || tpl("companyGuideMark") != null) return null;
     if (homeScreen()) return companyEntry();
-    if (has("teaDone") && txt("品茗", TOP) != null) return new Point(55,32);
-    if (rewardVisible()) return new Point(1120,555);
-    if (machinePanel() != null) return new Point(1184,541);
     Rect title = new Rect(65,4,224,67);
     if (first(title,"@officeRoomTitle","@officeRoomLight","@workshopRoomTitle","@teaRoomMark",
-            "=办公室","=工作间","=博览厅","=茶室") != null) return new Point(55,32);
+            "=办公室","=工作间","=博览厅","=茶室") != null) return v.anchored(55,32,0,0);
     return null;
   }
 
   void company() throws Exception {
-    openPage("派遣公司", this::companyReturn,
-        () -> companyOverview() ? new Point() : null);
+    openPage("派遣公司", this::companyReturn, this::overviewReady, 30000);
   }
 
   // The page must stay fully recognizable while the action is missing; a loading frame resets the check.
@@ -680,21 +776,26 @@ class Runner {
     progress("检查" + label + "是否可用");
     long absentSince = -1;
     int samples = 0;
+    long lastPage = elapsed();
     while (true) {
       watch();
-      if (page.read() == null) { absentSince = -1; samples = 0; continue; }
+      if (page.read() == null) {
+        if (elapsed() - lastPage >= 30000)
+          throw new Exception("未能确认" + label + "所在页面");
+        absentSince = -1; samples = 0; continue;
+      }
+      lastPage = elapsed();
       if (done != null && done.read() != null) return null;
       Point hit = button.read();
       if (hit != null) return hit;
-      long now = SystemClock.elapsedRealtime();
+      long now = elapsed();
       if (absentSince < 0) absentSince = now;
       if (++samples >= 4 && now - absentSince >= 5500) return null;
     }
   }
 
   Point overviewReady() throws Exception {
-    if (!companyOverview()) return null;
-    return v.match("doorTitle0",new Rect(389,102,585,275));
+    return companyOverview() ? new Point() : null;
   }
 
   boolean senseResult() throws Exception {
@@ -750,6 +851,7 @@ class Runner {
     submit(action);
     progress("等待" + label + "结果");
     int cleared = 0;
+    long submittedAt = elapsed();
     while (true) {
       watch();
       if (sense && senseResultCaption()) {
@@ -761,6 +863,8 @@ class Runner {
       if (overviewReady() != null && collect.read() == null) {
         if (++cleared >= 3) return "已确认" + label + "按钮不可用";
       } else cleared = 0;
+      if (elapsed() - submittedAt >= 20000)
+        throw new Exception(label + "已点击，未能确认领取结果");
     }
   }
 
@@ -843,10 +947,10 @@ class Runner {
         if (confirm != null) break;
       } else {
         stable = 0;
-        if (attempts == 0 || SystemClock.elapsedRealtime() - lastTap >= 1500) {
+        if (attempts == 0 || elapsed() - lastTap >= 1500) {
           touch(preview.option(hours));
           attempts++;
-          lastTap = SystemClock.elapsedRealtime();
+          lastTap = elapsed();
         }
       }
     }
@@ -924,9 +1028,9 @@ class Runner {
       previous = n;
       if (stable < 2) continue;
       if (n == desired) return n;
-      if (SystemClock.elapsedRealtime() >= nextChange) {
+      if (elapsed() >= nextChange) {
         navigate(n < desired ? plus : minus);
-        nextChange = SystemClock.elapsedRealtime() + 1200;
+        nextChange = elapsed() + 1200;
         stable = 0;
       }
     }
@@ -935,10 +1039,10 @@ class Runner {
   int[] readQueue(int expectedEmpty) throws Exception {
     long lastExpand = -1;
     int previousEmpty = -1;
-    long began = SystemClock.elapsedRealtime();
+    long began = elapsed();
     while (true) {
       watch();
-      if (SystemClock.elapsedRealtime() - began > 30000)
+      if (elapsed() - began > 30000)
         throw new Exception(expectedEmpty < 0 ? "未读清征集队列" : "已提交征集，未能核实队列变化");
       int[] counts = queueCounts();
       if (counts != null && (expectedEmpty < 0 || counts[2] == expectedEmpty)) {
@@ -950,7 +1054,7 @@ class Runner {
       if (counts != null || has("recruitCount") || has("queuePrev") || has("queuePrevReady"))
         continue;
       Point expand = tpl("queueNext");
-      long now = SystemClock.elapsedRealtime();
+      long now = elapsed();
       if (expand != null && (lastExpand < 0 || now - lastExpand > 1400)) {
         touch(expand);
         lastExpand = now;

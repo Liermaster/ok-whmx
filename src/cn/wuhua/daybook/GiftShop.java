@@ -26,7 +26,7 @@ final class GiftShop {
 
   private Point tab() throws Exception {
     Point p = r.first(TABS, "@giftTabOn", "@giftTabOff", "=礼包");
-    return p != null ? p : r.v.match("libao", TABS);
+    return p != null ? p : r.v.matchLayout("libao", TABS);
   }
 
   // Selected tabs and categories have a cream background; inactive tabs have a dark one.
@@ -49,7 +49,7 @@ final class GiftShop {
   private Point category() throws Exception {
     Point p = r.tpl("giftSupplyOn");
     if (p == null) p = r.menu(CATEGORIES, "循时补给", CATEGORIES_TEXT);
-    return p != null ? p : r.v.match("xunshibuji", CATEGORIES);
+    return p != null ? p : r.v.matchLayout("xunshibuji", CATEGORIES);
   }
 
   private Point card() throws Exception {

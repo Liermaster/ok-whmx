@@ -10,6 +10,7 @@ final class Vision {
   static final Rect ALL = new Rect(0, 0, 1280, 720);
   final Context ctx;
   final Map<String, Patch> patches = new HashMap<>();
+  final Map<String, Patch> fittedPatches = new HashMap<>();
   final JSONObject config;
   final Ocr ocr;
   Bitmap image;
@@ -23,6 +24,8 @@ final class Vision {
   int left, top, viewW, viewH;
   final Map<String, List<Ocr.Word>> words = new HashMap<>();
   final Map<String, Point> matches = new HashMap<>();
+  final Set<String> fittedMatches = new HashSet<>();
+  HomeMenu.Layout homeMenu;
 
   Vision(Context c, Ocr o) throws Exception {
     ctx = c;
@@ -31,23 +34,24 @@ final class Vision {
   }
 
   void frame(Bitmap b) throws Exception {
-    if (b.getWidth() < b.getHeight()) {
+    frame(b, viewport(b));
+  }
+
+  void frame(Bitmap b, Rect bounds) throws Exception {
+    frame(b, bounds, false);
+  }
+
+  void frame(Bitmap b, Rect bounds, boolean allowPortraitDialog) throws Exception {
+    if (bounds.width() < bounds.height() && !allowPortraitDialog) {
       b.recycle();
       throw new Exception("游戏尚未进入横屏");
     }
-    float scale = Math.min(b.getWidth() / 1280f, b.getHeight() / 720f);
-    viewW = Math.round(1280 * scale);
-    viewH = Math.round(720 * scale);
-    left = (b.getWidth() - viewW) / 2;
-    top = (b.getHeight() - viewH) / 2;
-    if (left > 2 && !blackBars(b, left, 0)) {
-      left = 0;
-      viewW = b.getWidth();
-    }
-    if (top > 2 && !blackBars(b, 0, top) && !decoratedLetterbox(b, top)) {
-      top = 0;
-      viewH = b.getHeight();
-    }
+    int oldWidth = viewW, oldHeight = viewH;
+    left = bounds.left;
+    top = bounds.top;
+    viewW = bounds.width();
+    viewH = bounds.height();
+    if ((long) viewW * oldHeight != (long) oldWidth * viewH) fittedPatches.clear();
     if (image != null) image.recycle();
     Bitmap part = Bitmap.createBitmap(b, left, top, viewW, viewH);
     image = Bitmap.createScaledBitmap(part, 1280, 720, true);
@@ -57,23 +61,50 @@ final class Vision {
     recognizedAt = 0;
     words.clear();
     matches.clear();
+    fittedMatches.clear();
+    homeMenu = null;
   }
 
-  boolean blackBars(Bitmap b, int marginX, int marginY) {
-    for (int side = 0; side < 2; side++)
-      for (int step = 1; step <= 5; step++) {
-        int x =
-            marginX == 0
-                ? b.getWidth() * step / 6
-                : side == 0 ? marginX / 2 : b.getWidth() - 1 - marginX / 2;
-        int y =
-            marginY == 0
-                ? b.getHeight() * step / 6
-                : side == 0 ? marginY / 2 : b.getHeight() - 1 - marginY / 2;
-        int z = b.getPixel(x, y);
-        if (Color.red(z) > 18 || Color.green(z) > 18 || Color.blue(z) > 18) return false;
-      }
-    return true;
+  static Rect viewport(Bitmap b) {
+    int w = b.getWidth(), h = b.getHeight();
+    Rect full = new Rect(0, 0, w, h);
+    int top = Math.round((h - w * 720f / 1280) / 2);
+    // Existing tablet frames can have decorations and a status panel on the mat.
+    if (top > 2 && decoratedLetterbox(b, top)) return new Rect(0, top, w, h - top);
+    int horizontal = blackInset(b, true);
+    int vertical = blackInset(b, false);
+    if (w - 2 * horizontal >= h - 2 * vertical)
+      full.inset(horizontal, vertical);
+    return full;
+  }
+
+  // Both edges must end in visible content at the same depth. A dark loading
+  // screen has no such transition. Insets need not enclose a 16:9 picture.
+  private static int blackInset(Bitmap b, boolean columns) {
+    int extent = columns ? b.getWidth() : b.getHeight();
+    int step = Math.max(1, extent / 240);
+    int[] depth = new int[2];
+    for (int side = 0; side < 2; side++) {
+      int at = 0;
+      while (at < extent * .43 && litSamples(b, columns, side, at) <= 1) at += step;
+      if (at < Math.max(5, extent / 100) || at >= extent * .43) return 0;
+      while (at > 0 && litSamples(b, columns, side, at - 1) > 1) at--;
+      if (litSamples(b, columns, side, Math.min(extent - 1, at + step)) < 9) return 0;
+      depth[side] = at;
+    }
+    return Math.abs(depth[0] - depth[1]) <= step ? Math.min(depth[0], depth[1]) : 0;
+  }
+
+  private static int litSamples(Bitmap b, boolean columns, int side, int depth) {
+    int extent = columns ? b.getWidth() : b.getHeight();
+    int cross = columns ? b.getHeight() : b.getWidth();
+    int pos = side == 0 ? depth : extent - 1 - depth, lit = 0;
+    for (int i = 1; i <= 21; i++) {
+      int along = cross * i / 22;
+      int rgb = columns ? b.getPixel(pos, along) : b.getPixel(along, pos);
+      if (Color.red(rgb) > 12 || Color.green(rgb) > 12 || Color.blue(rgb) > 12) lit++;
+    }
+    return lit;
   }
 
   // Some tablets draw a dark patterned mat above and below the 16:9 game.
@@ -130,6 +161,46 @@ final class Vision {
     return top + viewH * y / 720f;
   }
 
+  // Size of a game UI unit after the visible viewport is sampled at 1280 x 720.
+  float unitX() { return Math.min(1f, (1280f / 720) * viewH / viewW); }
+  float unitY() { return Math.min(1f, (720f / 1280) * viewW / viewH); }
+
+  // A control can follow the center of the scene or the nearer screen edge.
+  private static int projected(int value, int extent, float unit, boolean lower) {
+    int edge = value < extent / 2 ? 0 : extent;
+    int pivot = lower ? Math.min(edge, extent / 2) : Math.max(edge, extent / 2);
+    return Math.round(value * unit + pivot * (1 - unit));
+  }
+
+  Rect layoutArea(Rect roi) {
+    if (unitX()>=.985f && unitY()>=.985f) return roi;
+    return new Rect(projected(roi.left,1280,unitX(),true),projected(roi.top,720,unitY(),true),
+        projected(roi.right,1280,unitX(),false),projected(roi.bottom,720,unitY(),false));
+  }
+
+  Point anchored(int x,int y,int pivotX,int pivotY) {
+    return new Point(Math.round(pivotX+(x-pivotX)*unitX()),Math.round(pivotY+(y-pivotY)*unitY()));
+  }
+
+  Rect anchored(Rect roi,int pivotX,int pivotY) {
+    Point a=anchored(roi.left,roi.top,pivotX,pivotY), b=anchored(roi.right,roi.bottom,pivotX,pivotY);
+    return new Rect(a.x,a.y,b.x,b.y);
+  }
+
+  Point layoutText(String text, Rect roi, boolean exact) throws Exception {
+    Point found=text(text,roi,exact);
+    Rect projected=layoutArea(roi);
+    if(found!=null || projected.equals(roi)) return found;
+    String target=norm(text);
+    for(Ocr.Word w:words(projected)){
+      String label=norm(w.text);
+      if (!(exact ? label.equals(target) : label.contains(target))) continue;
+      if(found!=null)return null;
+      found=new Point(w.box.centerX(),w.box.centerY());
+    }
+    return found;
+  }
+
   static String norm(String s) {
     return s == null
         ? ""
@@ -139,7 +210,7 @@ final class Vision {
   List<Ocr.Word> words(Rect roi) throws Exception {
     String key = roi.toShortString();
     if (!words.containsKey(key)) {
-      words.put(key, ocr.read(image, roi));
+      words.put(key, ocr.read(image, roi, unitX(), unitY()));
       recognized();
     }
     return words.get(key);
@@ -161,6 +232,7 @@ final class Vision {
     int[] x, y, r, g, b;
     float[] lum;
     float mean, variance;
+    Patch[] shifted;
 
     Patch(Bitmap im) {
       w = im.getWidth();
@@ -221,22 +293,85 @@ final class Vision {
       JSONArray a = meta.optJSONArray("roi");
       roi = a == null ? ALL : new Rect(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3));
     }
-    if (!patches.containsKey(name)) {
+    if (Math.min(unitX(), unitY()) < .985f) {
+      Rect search = area != null ? roi : layoutArea(roi);
+      List<Point> found = search(meta, patch(name, meta, true), search, limit, meta.optDouble("threshold", .78));
+      if (!found.isEmpty()) {
+        if (area == null) fittedMatches.add(name);
+        return found;
+      }
+    }
+    return search(meta, patch(name, meta, false), roi, limit, meta.optDouble("threshold", .78));
+  }
+
+  Point pairedLabel(String name, Rect area) throws Exception {
+    JSONObject meta = config.getJSONObject(name);
+    List<Point> hits = search(meta, patch(name, meta, true), area, 1, .70);
+    return hits.isEmpty() ? null : hits.get(0);
+  }
+
+  Point scaledMatchNear(String name, int x, int y, float sx, float sy) throws Exception {
+    JSONObject meta = config.getJSONObject(name);
+    Patch original = patch(name, meta, false);
+    int w = Math.max(1, Math.round(original.w*sx)), h = Math.max(1, Math.round(original.h*sy));
+    Patch ref = original;
+    if (w != original.w || h != original.h) {
+      String key = name + ":" + w + "x" + h;
+      ref = fittedPatches.get(key);
+      if (ref == null) {
+        try (InputStream in = ctx.getAssets().open("images/" + meta.optString("file", name) + ".png")) {
+          Bitmap source = BitmapFactory.decodeStream(in);
+          Bitmap scaled = Bitmap.createScaledBitmap(source,w,h,true);
+          ref = new Patch(scaled);
+          scaled.recycle();
+          source.recycle();
+          fittedPatches.put(key,ref);
+        }
+      }
+    }
+    Rect around = new Rect(x-w/2-5, y-h/2-5, x+(w+1)/2+5, y+(h+1)/2+5);
+    List<Point> hits = search(meta, ref, around, 1, meta.getDouble("threshold"));
+    return hits.isEmpty() ? null : hits.get(0);
+  }
+
+  private Patch patch(String name, JSONObject meta, boolean fit) throws Exception {
+    Map<String, Patch> cache = fit ? fittedPatches : patches;
+    if (!cache.containsKey(name)) {
       try (InputStream s =
           ctx.getAssets().open("images/" + meta.optString("file", name) + ".png")) {
         Bitmap b = BitmapFactory.decodeStream(s);
-        patches.put(name, new Patch(b));
+        Bitmap sample = fit ? Bitmap.createScaledBitmap(b,
+            Math.max(1, Math.round(b.getWidth() * unitX())),
+            Math.max(1, Math.round(b.getHeight() * unitY())), true) : b;
+        Patch ref = new Patch(sample);
+        if (meta.optBoolean("subpixel")) {
+          ref.shifted = new Patch[8];
+          Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
+          int index=0;
+          for (int y=-1; y<=1; y++) for (int x=-1; x<=1; x++) {
+            if (x==0 && y==0) continue;
+            Bitmap shifted = Bitmap.createBitmap(ref.w,ref.h,Bitmap.Config.ARGB_8888);
+            float dx=x*.5f, dy=y*.5f;
+            new Canvas(shifted).drawBitmap(b,null,new RectF(dx,dy,ref.w+dx,ref.h+dy),filter);
+            ref.shifted[index++] = new Patch(shifted);
+            shifted.recycle();
+          }
+        }
+        cache.put(name, ref);
+        if (sample != b) sample.recycle();
         b.recycle();
       }
     }
-    Patch p = patches.get(name);
+    return cache.get(name);
+  }
+
+  private List<Point> search(JSONObject meta, Patch p, Rect roi, int limit, double th) {
     ArrayList<Point> out = new ArrayList<>();
     ArrayList<Double> scores = new ArrayList<>();
     int x0 = Math.max(0, roi.left),
         y0 = Math.max(0, roi.top),
         x1 = Math.min(1280, roi.right) - p.w,
         y1 = Math.min(720, roi.bottom) - p.h;
-    double th = meta.optDouble("threshold", .78);
     int step = meta.optBoolean("dense", false) ? 1 : 2;
     for (int y = y0; y <= y1; y += step)
       for (int x = x0; x <= x1; x += step) {
@@ -254,6 +389,13 @@ final class Vision {
                 by = y + dy;
               }
             }
+        if (best < th && p.shifted != null && best >= th-.09) {
+          // Small lettering can land between screenshot pixels. Keep the same acceptance threshold.
+          for (Patch shifted : p.shifted) {
+            double score=shifted.score(pixels,bx,by);
+            if (score>best) best=score;
+          }
+        }
         if (best < th) continue;
         Point center = new Point(bx + p.w / 2, by + p.h / 2);
         int near = -1;
@@ -283,6 +425,12 @@ final class Vision {
       }
     recognized();
     return out;
+  }
+
+  Point matchLayout(String name,Rect base) throws Exception {
+    Point hit=match(name,base);
+    Rect area=layoutArea(base);
+    return hit!=null || area.equals(base) ? hit : match(name,area);
   }
 
   Point match(String name, Rect area) throws Exception {

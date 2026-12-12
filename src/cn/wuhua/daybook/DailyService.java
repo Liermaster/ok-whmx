@@ -31,7 +31,10 @@ public final class DailyService extends AccessibilityService {
   volatile long finishedUntil, focusEpoch;
   volatile long frameEpoch;
   volatile boolean destroyed;
-  int shotDisplay = -1;
+  int shotDisplay = -1, shotWindowId = -1;
+  volatile boolean checkingAccount;
+  boolean portraitDialogOnLandscape;
+  final Rect shotWindow = new Rect(), shotCrop = new Rect();
   volatile long frameUptime;
   boolean streamFrame;
   private long lastWindowRequest, lastDisplayRequest;
@@ -191,17 +194,26 @@ public final class DailyService extends AccessibilityService {
   }
 
   static final class GameWindow {
-    final int display, id;
+    final int display, id, layer;
     final Rect bounds = new Rect();
 
     GameWindow(int d, AccessibilityWindowInfo w) {
       display = d;
       id = w.getId();
+      layer = w.getLayer();
       w.getBoundsInScreen(bounds);
     }
   }
 
   GameWindow window(String pkg) {
+    return window(pkg, false);
+  }
+
+  private GameWindow inputWindow() {
+    return window(game, checkingAccount);
+  }
+
+  private GameWindow window(String pkg, boolean includeGameDialogs) {
     if (pkg == null || pkg.isEmpty()) return null;
     AccessibilityNodeInfo root = getRootInActiveWindow();
     if (root != null && !pkg.contentEquals(String.valueOf(root.getPackageName()))) return null;
@@ -212,14 +224,57 @@ public final class DailyService extends AccessibilityService {
       for (AccessibilityWindowInfo w : all.valueAt(i)) {
         if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
         if (target >= 0) {
-          if (w.getId() == target) return new GameWindow(all.keyAt(i), w);
-        } else if (w.isActive() || w.isFocused()) {
+          if (w.getId() != target) continue;
+        } else {
+          if (!w.isActive() && !w.isFocused()) continue;
           AccessibilityNodeInfo n = w.getRoot();
-          if (n != null && pkg.contentEquals(String.valueOf(n.getPackageName())))
-            return new GameWindow(all.keyAt(i), w);
+          if (n == null || !pkg.contentEquals(String.valueOf(n.getPackageName()))) continue;
         }
+        GameWindow base = new GameWindow(all.keyAt(i), w);
+        if (!includeGameDialogs) return base;
+        AccessibilityWindowInfo top = w;
+        Rect bounds = new Rect();
+        for (AccessibilityWindowInfo candidate : all.valueAt(i)) {
+          if (candidate.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
+              || candidate.getLayer() <= top.getLayer()) continue;
+          candidate.getBoundsInScreen(bounds);
+          if (!Rect.intersects(base.bounds, bounds)) continue;
+          AccessibilityNodeInfo owner = candidate.getRoot();
+          if (owner != null && pkg.contentEquals(String.valueOf(owner.getPackageName()))) top = candidate;
+        }
+        return top == w ? base : new GameWindow(base.display, top);
       }
     return null;
+  }
+
+  AccessibilityNodeInfo capturedGameRoot() {
+    if (game == null || shotWindowId < 0) return null;
+    List<AccessibilityWindowInfo> windows = getWindowsOnAllDisplays().get(shotDisplay);
+    if (windows != null) for (AccessibilityWindowInfo w : windows) {
+      if (w.getId() != shotWindowId) continue;
+      AccessibilityNodeInfo n = w.getRoot();
+      if (n != null && game.contentEquals(String.valueOf(n.getPackageName()))) return n;
+    }
+    return null;
+  }
+
+  // A display capture includes SDK child surfaces, but can also contain the assistant's log window.
+  private void maskOtherApps(Bitmap frame, GameWindow win, Point size) {
+    List<AccessibilityWindowInfo> windows = getWindowsOnAllDisplays().get(win.display);
+    if (windows == null) return;
+    Canvas canvas = new Canvas(frame);
+    canvas.scale((float) frame.getWidth() / size.x, (float) frame.getHeight() / size.y);
+    Paint mask = new Paint();
+    mask.setColor(Color.BLACK);
+    Rect bounds = new Rect();
+    for (AccessibilityWindowInfo w : windows) {
+      if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || w.getLayer() <= win.layer) continue;
+      w.getBoundsInScreen(bounds);
+      if (!Rect.intersects(win.bounds, bounds)) continue;
+      AccessibilityNodeInfo owner = w.getRoot();
+      if (owner == null || !game.contentEquals(String.valueOf(owner.getPackageName())))
+        canvas.drawRect(bounds, mask);
+    }
   }
 
   boolean inGame() {
@@ -228,8 +283,9 @@ public final class DailyService extends AccessibilityService {
 
   void backForAccount(long token) throws Exception {
     guard(token);
-    GameWindow source = window(game);
-    if (source == null || source.display != shotDisplay || frameEpoch != focusEpoch) return;
+    GameWindow source = inputWindow();
+    if (source == null || source.display != shotDisplay || source.id != shotWindowId
+        || !source.bounds.equals(shotWindow) || frameEpoch != focusEpoch) return;
     // The Back key takes a different input path from a touchscreen gesture.
     if (!performGlobalAction(GLOBAL_ACTION_BACK)) {
       status(token, "核对当前账号", "系统返回未就绪，等待重试");
@@ -281,7 +337,7 @@ public final class DailyService extends AccessibilityService {
       hud.remove();
       return;
     }
-    String identity = p.optBoolean("researchOnly") ? "当前游戏" : batchPosition() + Phones.mask(p.optString("phone"));
+    String identity = (p.optBoolean("researchOnly") || p.optBoolean("trialOnly") || p.optBoolean("eventBattle") || p.optBoolean("eventOnly")) ? "当前游戏" : batchPosition() + Phones.mask(p.optString("phone"));
     String subtitle = active || showResult ? identity + "   " + detail : "";
     hud.show(target.display, p, active, active || showResult ? heading : "", subtitle, confirming);
   }
@@ -341,14 +397,14 @@ public final class DailyService extends AccessibilityService {
     guard(t);
     while (true) {
       guard(t);
-      GameWindow win = window(game);
+      GameWindow win = inputWindow();
       if (win == null) { sleepForCapture(t); continue; }
       Display d = getSystemService(DisplayManager.class).getDisplay(win.display);
       if (d == null) { sleepForCapture(t); continue; }
       Point size = new Point();
       d.getRealSize(size);
       boolean direct =
-          !useDisplayCapture
+          !checkingAccount && !useDisplayCapture
               && Build.VERSION.SDK_INT >= 34
               && win.bounds.left == 0
               && win.bounds.top == 0
@@ -403,7 +459,9 @@ public final class DailyService extends AccessibilityService {
           throw e;
         }
       }
-      if (!inGame() || epoch != focusEpoch) {
+      GameWindow current = inputWindow();
+      if (current == null || current.display != win.display || current.id != win.id
+          || !current.bounds.equals(win.bounds) || epoch != focusEpoch) {
         b.recycle();
         continue;
       }
@@ -415,9 +473,36 @@ public final class DailyService extends AccessibilityService {
       }
       frameEpoch = epoch;
       streamFrame = false;
+      Rect crop = new Rect(win.bounds);
+      if (checkingAccount) maskOtherApps(b, win, size);
+      Bitmap gameFrame = crop.intersect(0, 0, size.x, size.y) ? gameFrame(b, crop, size) : null;
+      if (gameFrame != b) b.recycle();
+      if (gameFrame == null) {
+        sleepForCapture(t);
+        continue;
+      }
+      shotWindow.set(win.bounds);
+      shotCrop.set(crop);
       shotDisplay = win.display;
-      return b;
+      shotWindowId = win.id;
+      portraitDialogOnLandscape = checkingAccount && size.x >= size.y && crop.width() < crop.height();
+      return gameFrame;
     }
+  }
+
+  // Display captures may be lower resolution than the coordinates Android uses for input.
+  static Bitmap gameFrame(Bitmap frame, Rect crop, Point display) {
+    if (display.x <= 0 || display.y <= 0) return null;
+    float sx = (float) frame.getWidth() / display.x, sy = (float) frame.getHeight() / display.y;
+    if (Math.abs(sx / sy - 1) > .02) return null;
+    Rect source = new Rect(Math.round(crop.left * sx), Math.round(crop.top * sy),
+        Math.round(crop.right * sx), Math.round(crop.bottom * sy));
+    if (source.isEmpty()) return null;
+    Bitmap game = Bitmap.createBitmap(frame, source.left, source.top, source.width(), source.height());
+    if (game.getWidth() == crop.width() && game.getHeight() == crop.height()) return game;
+    Bitmap logical = Bitmap.createScaledBitmap(game, crop.width(), crop.height(), true);
+    if (game != frame) game.recycle();
+    return logical;
   }
 
   void sleepForCapture(long t) throws Exception {
@@ -511,10 +596,12 @@ public final class DailyService extends AccessibilityService {
     Runnable dispatch =
         () -> {
           if (f.isDone()) return;
-          GameWindow current = window(game);
+          GameWindow current = inputWindow();
           if (t != generation.get()
               || current == null
               || current.display != shotDisplay
+              || current.id != shotWindowId
+              || !current.bounds.equals(shotWindow)
               || frameEpoch != focusEpoch) {
             f.complete(false);
             return;
