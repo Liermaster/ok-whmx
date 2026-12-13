@@ -28,6 +28,21 @@ final class StageCatalog {
       label = pos < 0 ? name : name.substring(pos + 1);
     }
 
+    String category() {
+      if (!family.isEmpty()) return family;
+      if (name.contains("核定牌")) return "职业核定牌";
+      if (name.contains("资质证明")) return "资质证明";
+      if (name.endsWith("涂料")) return "装备涂料";
+      if (name.endsWith("社会指南") || name.endsWith("社会学")) return "器者经验";
+      if (name.endsWith("拟态钢材")) return "拟态钢材";
+      if (name.endsWith("制造申请")) return "制造申请";
+      if (name.endsWith("模块")) return "模块";
+      if (name.endsWith("晶石")) return "晶石";
+      if (name.matches(".*·[凌耀炽盈]级")) return "装备";
+      if (name.endsWith("币")) return "货币";
+      return "其他";
+    }
+
     String quantity() {
       return amount.isEmpty() ? "数量未核" : "×" + amount;
     }
@@ -55,6 +70,13 @@ final class StageCatalog {
       return filter == 0 || (filter == 1 ? scope.startsWith("常驻") : scope.equals("活动限时"));
     }
 
+    String section() {
+      String[] names = path.split("／");
+      if (names.length < 2) return path;
+      if ("执行".equals(names[0])) return names[1];
+      return names[names.length - 1];
+    }
+
     boolean matches(String query) {
       if (query.isEmpty()
           || key(name).contains(query)
@@ -70,11 +92,13 @@ final class StageCatalog {
       return hits;
     }
 
-    String preview(String query) {
+    String preview(String query) { return preview(query, new Filter()); }
+
+    String preview(String query, Filter extra) {
       LinkedHashSet<String> names = new LinkedHashSet<>();
-      for (Drop d : drops) if (!query.isEmpty() && key(d.name).contains(query)) names.add(d.label);
-      for (Drop d : drops) if (!d.family.isEmpty()) names.add(d.label);
-      for (Drop d : drops) names.add(d.label);
+      for (Drop d : drops) if (extra.accepts(d) && !query.isEmpty() && key(d.name).contains(query)) names.add(d.label);
+      for (Drop d : drops) if (extra.accepts(d) && !d.family.isEmpty()) names.add(d.label);
+      for (Drop d : drops) if (extra.accepts(d)) names.add(d.label);
       Iterator<String> it = names.iterator();
       if (!it.hasNext()) return "";
       String first = it.next();
@@ -86,6 +110,34 @@ final class StageCatalog {
     }
   }
 
+  static final class Filter {
+    String path = "", cost = "", kind = "", category = "";
+
+    void clear() { path = cost = kind = category = ""; }
+
+    boolean accepts(Stage stage, int scope) {
+      return stage.inScope(scope) && (path.isEmpty() || stage.path.equals(path))
+          && (cost.isEmpty() || cost.equals(String.valueOf(stage.cost)));
+    }
+
+    boolean accepts(Drop drop) {
+      return (kind.isEmpty() || kind.equals(SHORT[drop.kind]))
+          && (category.isEmpty() || category.equals(drop.category()));
+    }
+
+    // A matching name, drop group and material family must refer to the same reward.
+    boolean matches(Stage stage, String query, String material) {
+      if (material == null && kind.isEmpty() && category.isEmpty()) return stage.matches(query);
+      boolean stageHit = material == null && (query.isEmpty() || key(stage.name).contains(query)
+          || key(stage.path).contains(query) || key(stage.scope).contains(query));
+      for (Drop drop : stage.drops) {
+        if (accepts(drop) && (material != null ? material.equals(drop.name)
+            : stageHit || key(drop.name).contains(query))) return true;
+      }
+      return false;
+    }
+  }
+
   final List<Stage> stages = new ArrayList<>();
 
   StageCatalog(JSONArray rows) {
@@ -93,10 +145,14 @@ final class StageCatalog {
   }
 
   List<Stage> find(int filter, String raw, String material) {
+    return find(filter, raw, material, new Filter());
+  }
+
+  List<Stage> find(int filter, String raw, String material, Filter extra) {
     List<Stage> list = new ArrayList<>();
     String q = key(raw);
     for (Stage s : stages)
-      if (s.inScope(filter) && (material == null ? s.matches(q) : !s.with(material).isEmpty()))
+      if (extra.accepts(s, filter) && extra.matches(s, q, material))
         list.add(s);
     return list;
   }
@@ -111,13 +167,17 @@ final class StageCatalog {
   }
 
   List<Material> materials(int filter, String raw) {
+    return materials(filter, raw, new Filter());
+  }
+
+  List<Material> materials(int filter, String raw, Filter extra) {
     Map<String, Material> counts = new LinkedHashMap<>();
     String q = key(raw);
     for (Stage s : stages)
-      if (s.inScope(filter)) {
+      if (extra.accepts(s, filter)) {
         Set<String> seen = new HashSet<>();
         for (Drop d : s.drops)
-          if (key(d.name).contains(q) && seen.add(d.name)) {
+          if (extra.accepts(d) && key(d.name).contains(q) && seen.add(d.name)) {
             Material m = counts.get(d.name);
             if (m == null) {
               m = new Material(d);

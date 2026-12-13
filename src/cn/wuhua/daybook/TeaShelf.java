@@ -30,20 +30,23 @@ final class TeaShelf {
     return r > 160 && g > 150 && b > 120 && r > b + 7 && Math.abs(r - g) < 34;
   }
 
-  private List<Rect> labels() {
+  List<Rect> labels() {
     List<Rect> found = new ArrayList<>();
     int start = -1, last = -1;
+    float sx=vision.unitX(),sy=vision.unitY();
+    int top=720-Math.round(322*sy),bottom=720-Math.round(193*sy);
+    int above=720-Math.round(331*sy),below=720-Math.round(178*sy);
     for (int x = 0; x <= 1280; x++) {
       int[] p = vision.pixels;
-      boolean strip = x < 1280 && jade(p[398 * 1280 + x]) && jade(p[527 * 1280 + x])
-          && paper(p[389 * 1280 + x]) && paper(p[542 * 1280 + x]);
+      boolean strip = x < 1280 && jade(p[top * 1280 + x]) && jade(p[bottom * 1280 + x])
+          && paper(p[above * 1280 + x]) && paper(p[below * 1280 + x]);
       if (strip) {
         if (start < 0) start = x;
         last = x;
       } else if (start >= 0 && (x - last > 7 || x == 1280)) {
         // Selection sparkles can interrupt a nameplate with a narrow bright stroke.
         int width = last + 1 - start;
-        if (width >= 73 && width <= 99) found.add(new Rect(start, 395, last + 1, 533));
+        if (width >= 73*sx && width <= 99*sx) found.add(new Rect(start, top-3, last + 1, bottom+6));
         start = -1;
       }
     }
@@ -61,13 +64,29 @@ final class TeaShelf {
       if (vision.match("cup_" + tea, area) != null) return label;
     }
     for (Rect label : labels) {
-      if (label.centerX() >= 80 && label.centerX() <= 1168 && readsName(label)) return label;
+      if (label.centerX() >= 80 && label.centerX() <= 1168 &&
+          (Vision.norm(tea).equals(readName(label))||Vision.norm(tea).equals(vertical(label))))return label;
     }
     return null;
   }
 
   // Read the gold lettering in visual row order for teas without a picture in the catalog.
-  private boolean readsName(Rect label) throws Exception {
+  private String vertical(Rect label)throws Exception{
+    StringBuilder text=new StringBuilder();
+    for(Ocr.Word word:vision.words(label))text.append(Vision.norm(word.text));
+    return text.toString();
+  }
+
+  String leaf(Rect label,java.util.Set<String> known)throws Exception{
+    String name=readName(label);
+    if(known.contains(name))return name;
+    Rect area=new Rect(Math.max(0,label.left-10),label.top-9,Math.min(1280,label.right+10),label.bottom+15);
+    for(String k:known)if(vision.match("cup_"+k,area)!=null)return k;
+    name=vertical(label);
+    return known.contains(name)?name:"";
+  }
+
+  private String readName(Rect label) throws Exception {
     List<Rect> rows = new ArrayList<>();
     Rect row = null;
     for (int y = label.top + 4; y < label.bottom - 4; y++) {
@@ -82,7 +101,7 @@ final class TeaShelf {
         row = new Rect(left,y,right,y+1); rows.add(row);
       } else row.union(left,y,right,y+1);
     }
-    if (rows.isEmpty()) return false;
+    if (rows.isEmpty()) return "";
     int width = 8;
     for (Rect line : rows) width += 5 + line.width() * 40 / line.height();
     Bitmap ribbon = Bitmap.createBitmap(width,48,Bitmap.Config.ARGB_8888);
@@ -93,16 +112,13 @@ final class TeaShelf {
         int end = x + line.width() * 40 / line.height();
         canvas.drawBitmap(vision.image,line,new Rect(x,4,end,44),null); x = end + 5;
       }
-      if (Vision.norm(vision.ocr.line(ribbon)).equals(Vision.norm(tea))) return true;
-      StringBuilder text = new StringBuilder();
-      for (Ocr.Word word : vision.words(label)) text.append(Vision.norm(word.text));
-      return text.toString().equals(Vision.norm(tea));
+      return Vision.norm(vision.ocr.line(ribbon));
     } finally { ribbon.recycle(); }
   }
 
-  private Point confirm(Rect label) throws Exception {
+  Point confirm(Rect label) throws Exception {
     if (label == null) return null;
-    Rect button = new Rect(Math.max(0,label.left-35),641,Math.min(1280,label.right+133),713);
+    Rect button = new Rect(Math.max(0,label.left-35),720-Math.round(79*vision.unitY()),Math.min(1280,label.right+133),715);
     Point hit = vision.match("tea_queren",button);
     return hit == null ? runner.exact("确认",button) : hit;
   }
@@ -140,14 +156,14 @@ final class TeaShelf {
     throw new Exception("未能核对" + tea + "的最大份数");
   }
 
-  private int[] sample() {
+  int[] sample() {
     int[] result = new int[68 * 8]; int i = 0;
     for (int y = 404; y <= 516; y += 16)
       for (int x = 152; x <= 1224; x += 16) result[i++] = vision.pixels[y * 1280 + x];
     return result;
   }
 
-  private boolean same(int[] a, int[] b) {
+  boolean same(int[] a, int[] b) {
     if (a == null || b == null) return false;
     int changed = 0;
     for (int i = 0; i < a.length; i++) {
@@ -163,8 +179,8 @@ final class TeaShelf {
     int[] previous = null, beforeSwipe = null;
     boolean forward = true;
     int stationary = 0;
-    long nextTap = 0;
-    while (true) {
+    long nextTap = 0, started=runner.elapsed();
+    while (runner.elapsed()-started<90000) {
       runner.watch();
       List<Rect> labels = labels();
       if (labels.isEmpty()) {
@@ -197,5 +213,6 @@ final class TeaShelf {
       runner.sleep(550);
       previous = null;
     }
+    throw new Exception("未在茶单中确认"+tea+"，未提交品茗");
   }
 }

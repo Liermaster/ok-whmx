@@ -98,6 +98,15 @@ final class TeaConversation {
     } finally {crop.recycle();}
   }
 
+  // The heart is followed by the total and then a separate multiplier badge.
+  // The invited guest has already been verified on the invitation page.
+  static int gain(Vision v)throws Exception{
+    Point at=v.anchored(1034,513,640,360);
+    int points=FavorGain.amount(RoleLabel.at(v,at.x,at.y,56,20));
+    if(points==0)points=FavorGain.amount(RoleLabel.at(v,at.x,at.y,52,17));
+    return points;
+  }
+
   private static boolean dialogueBox(int[] pixels) {
     int paper = 0, plaque = 0;
     for (int y = 522; y < 575; y += 14) for (int x = 230; x <= 1060; x += 71) {
@@ -128,7 +137,7 @@ final class TeaConversation {
     int attempts = 0;
     long next = 0;
     long unreadableSince = 0;
-    int lastCount = -1;
+    int lastCount = -1, lastGain = -1, reads = 0;
     long roomSince = -1, lastKnown = r.elapsed();
     while (true) {
       r.watch();
@@ -136,12 +145,21 @@ final class TeaConversation {
       if (r.has("teaDone") || (!line && r.first(RESULT, "相谈甚欢次数", "饮茶收获", "前往感应") != null)) {
         roomSince = -1; lastKnown = r.elapsed();
         int count = resultCount(r.v);
-        if (count >= 0 && count == lastCount) {
+        boolean track=!Store.accountKey(r.p).isEmpty()&&!FavorBook.maxed(r.store.favor(r.p,name));
+        int points=0;
+        if(track)try{points=gain(r.v);}catch(Exception e){r.svc.check(r.token);}
+        reads++;
+        if (count >= 0 && count == lastCount && (!track || points>0&&points==lastGain || reads>=5)) {
+          if(track){
+            if(points>0&&points==lastGain)FavorGain.add(r,"喝茶",name,points);
+            else r.log("喝茶 · 未确认 "+name+" 的好感增量，保留原记录");
+          }
           r.log("喝茶 · 已确认 " + (answered + (tapped.isEmpty() ? 0 : 1))
               + " 次选答，结算显示相谈甚欢 " + count + " 次");
           return "已看到品茗结算，相谈甚欢 " + count + " 次";
         }
         lastCount = count;
+        lastGain = points;
         if (!"结算".equals(previous)) {
           previous = "结算"; unreadableSince = r.elapsed();
           r.progress("核对相谈甚欢次数");
@@ -150,7 +168,8 @@ final class TeaConversation {
           throw new Exception("已到品茗结算，未能确认相谈甚欢次数");
         continue;
       }
-      lastCount = -1;
+      lastCount = lastGain = -1;
+      reads = 0;
       long now = r.elapsed();
       if (atTeaTable(r)) {
         if (roomSince < 0) {roomSince = now; r.progress("已回到茶室，核对品茗状态");}

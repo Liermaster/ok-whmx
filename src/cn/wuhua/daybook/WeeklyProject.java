@@ -23,9 +23,12 @@ final class WeeklyProject {
   }
 
   static String summary(Main m){
-    JSONObject progress=WeeklyBoard.cached(m.store,m.p);
+    return summary(m.store,m.p);
+  }
+  static String summary(Store store,JSONObject p){
+    JSONObject progress=WeeklyBoard.cached(store,p);
     int selected=0,left=0,unknown=0;
-    for(int i=0;i<6;i++)if(enabled(m.p,i)){
+    for(int i=0;i<6;i++)if(enabled(p,i)){
       selected++;
       int n=progress.optInt(""+i,-1);
       if(n<0)unknown++;else if(n<GOAL[i])left++;
@@ -52,7 +55,7 @@ final class WeeklyProject {
       values.add(name);
       labels.add(name+"  ·  "+favorText(m.store.favor(m.p,name)));
     }
-    m.selectPerson(title,labels,values,n->{
+    m.selectFavor(title,labels,values,n->{
       if(key==null){m.toast(labels.get(n));return;}
       if(key.equals("weekExtra")&&values.get(n).equals(m.val("weekGuest"))){m.toast("请选择另一位器者");return;}
       if(key.equals("weekGuest")&&values.get(n).equals(m.val("weekExtra")))m.p.remove("weekExtra");
@@ -65,7 +68,7 @@ final class WeeklyProject {
     LinearLayout card=m.card(m.content);
     m.option(card,"检查好感度",FavorBook.stamp(m.store,m.p),()->m.startSpecial("favor"));
     m.divider(card);
-    m.option(card,"查看好感度","按职业或名称筛选",()->people(m,null,"本账号好感度"));
+    m.option(card,"查看好感度","按好感度排序，可按职业和名称筛选",()->people(m,null,"本账号好感度"));
   }
   static void pickStage(Main m){
     List<String> labels=new ArrayList<>(),keys=new ArrayList<>();
@@ -98,17 +101,7 @@ final class WeeklyProject {
   }
 
   static void draw(Main m){
-    LinearLayout tabs=m.row(m.content);
-    for(int j=0;j<3;j++){
-      int k=j;
-      TextView tab=m.text(TABS[k],14,m.weeklyTab==k);
-      tab.setTextColor(m.weeklyTab==k?m.green:m.muted);
-      tab.setGravity(Gravity.CENTER);tab.setSelected(m.weeklyTab==k);
-      m.touchable(tab,m.weeklyTab==k?0xffd2e5da:m.white,9,false,()->{m.weeklyTab=k;m.go(m.page);});
-      if(j>0)m.space(tabs,6);
-      tabs.addView(tab,new LinearLayout.LayoutParams(0,m.dp(41),1));
-    }
-    m.space(m.content,12);
+    m.tabs(m.content,TABS,m.weeklyTab,k->{m.weeklyTab=k;m.go(m.page);});
     if(m.weeklyTab==1){ResearchProject.draw(m);return;}
     if(m.weeklyTab==2){
       m.heading(m.content,"冬谷竞赛 · 待完善");

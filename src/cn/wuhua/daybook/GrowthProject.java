@@ -6,16 +6,20 @@ import java.util.*;
 import org.json.*;
 
 final class GrowthProject {
-  static final String[] MODES={"器者升级","武器升级","武器洗练","焕彰"};
+  static final int FAVOR=4;
+  static final String[] MODES={"器者升级","武器升级","武器洗练","焕彰","好感度突破"};
   static final String[] PHASES={"开启感闻","属性提升一","属性提升二","属性提升三","进修至优异","进修至特出"};
   static final String[] CATEGORIES={"器者经验","装备涂料","职业核定牌","资质证明","考核素材","拟态钢材","建立档案","冬谷币"};
   static final String[] FIELDS={"胚子锁定词","第一目标 · 命中任一条","第二目标 · 命中任一条"};
-  static int mode(JSONObject p){return Math.max(0,Math.min(3,p.optInt("growMode")));}
+  static int mode(JSONObject p){return Math.max(0,Math.min(FAVOR,p.optInt("growMode")));}
   static int goal(JSONObject p){return p.optInt("growGoal"+mode(p),1);}
   static String who(JSONObject p){return p.optString("growWho"+mode(p));}
   static String summary(JSONObject p){
     int k=mode(p);
     String name=who(p);int n=goal(p);
+    if(k==FAVOR)return (name.isEmpty()?"全部达标器者":name)+" · 最高 "+FavorPromotion.limit(p)+" 级";
+    if(!name.isEmpty()&&k!=2&&!p.has("growGoal"+k))
+      return name+(k==3?" · 请选择焕彰阶段":" · 请选择目标等级");
     return name.isEmpty()?"请选择"+MODES[k]+"目标":name+" · "+(k==2?"最多 "+p.optInt("growTries",10)+" 次":k==3&&n>=1&&n<=6?PHASES[n-1]:"目标 "+n+" 级"+(k==0?GrowthBranches.choice(p,n):""));
   }
   static List<String> terms(JSONObject p,int i){
@@ -32,6 +36,7 @@ final class GrowthProject {
   }
   static String invalid(JSONObject p,JSONObject d){
     int m=mode(p),n=goal(p);
+    if(m==FAVOR)return null;
     if(who(p).isEmpty())return "请先选择目标";
     if(m!=2&&!p.has("growGoal"+m))return "请先设置培养目标";
     if(n<1||n>(m==3?6:m==1?60:120))return "目标超出可选范围";
@@ -46,37 +51,42 @@ final class GrowthProject {
     }
     return null;
   }
-  static void choose(Main m,String key,String title,List<String> labels,List<String> values,JSONObject ranks){
-    boolean people=ranks!=null;
-    if(values.isEmpty()){m.toast("请先在资料工具检查资料");return;}
-    m.selectPerson(title,labels,people?values:null,people?Professions.ranks(m.people,ranks):null,index->{
-      if(m.active())return;
-      if(!people&&!values.get(index).equals(m.val(key)))
-        for(int i=0;i<3;i++)m.p.remove("growTerms"+mode(m.p)+"_"+i);
-      WeeklyProject.save(m,key,values.get(index));
-    });
-  }
   static void pick(Main m,JSONObject data,int k){
-    List<String> names=new ArrayList<>(),labels=new ArrayList<>();
-    boolean people=k==0||k==3;
-    if(people){
-      for(int i=0;i<m.people.length();i++){
-        String name=m.people.optJSONObject(i).optString("name");
-        if(k==3&&!data.optJSONObject("awaken").has(name)&&!GameData.prefs(m.store).getBoolean("awaken."+name,false))continue;
-        names.add(name);labels.add(name);
-      }
-    }else{
-      JSONObject weapons=data.optJSONObject("gear");
-      for(Iterator<String> it=weapons.keys();it.hasNext();){
-        String name=it.next();
-        names.add(name);labels.add(weapons.optJSONObject(name).optString("job")+" · "+name);
-      }
+    if(m.active())return;
+    if(k==1||k==2){
+      new GearPicker(m,data.optJSONObject("gear"),k).dialog.show();
+      return;
     }
-    choose(m,"growWho"+k,people?"选择器者":"盈级武器",labels,names,people?data.optJSONObject("ranks"):null);
+    List<String> names=new ArrayList<>();
+    for(int i=0;i<m.people.length();i++){
+      String name=m.people.optJSONObject(i).optString("name");
+      if(k==3&&!data.optJSONObject("awaken").has(name)&&!GameData.prefs(m.store).getBoolean("awaken."+name,false))continue;
+      names.add(name);
+    }
+    if(names.isEmpty()){m.toast("请先在资料工具检查资料");return;}
+    m.selectPerson("选择器者",names,names,Professions.ranks(m.people,data.optJSONObject("ranks")),
+        index->WeeklyProject.save(m,"growWho"+k,names.get(index)));
+  }
+  static String materialArt(int i,String job){
+    switch(i){
+      case 0:return "深度社会学";
+      case 1:return "精炼灰雾涂料";
+      case 2:return (Professions.JOBS.contains(job)?job:"轻锐")+"核定牌IV";
+      case 3:return "资质证明IV";
+      case 4:return "颜料-矿物颜料";
+      case 5:return "III型拟态钢材";
+      case 6:return "建立档案";
+      case 7:return "冬谷币";
+      default:return "";
+    }
   }
   static void flags(Main m,LinearLayout card,String title,String key,boolean def){
+    flags(m,card,title,key,def,"");
+  }
+  static void flags(Main m,LinearLayout card,String title,String key,boolean def,String art){
     m.divider(card);
     LinearLayout row=m.row(card);m.pad(row,14,8);
+    if(!art.isEmpty())m.picture(row,art,36);
     m.stretch(row,m.text(title,15,true));
     Switch sw=m.toggle(title,m.p.optBoolean(key,def),on->WeeklyProject.save(m,key,on));
     sw.setEnabled(!m.active());row.addView(sw);m.touchable(row,0,8,false,sw::performClick);
@@ -156,19 +166,59 @@ final class GrowthProject {
           (m.p.optBoolean("growSecond")?"达到第一目标后会再锁一条。":""))
         .setNegativeButton("取消",null).setPositiveButton("确认开始",(d,i)->m.startSpecial("growth")).show();
   }
+  static String[] favorSteps(){
+    String[] labels=new String[9];
+    for(int i=2;i<=10;i++)labels[i-2]=i+" 级 · "+FavorNode.step(i)+"  "+FavorNode.reward(i);
+    return labels;
+  }
+  static void favor(Main m){
+    String who=who(m.p);
+    int limit=FavorPromotion.limit(m.p);
+    List<String> people=new ArrayList<>();
+    for(int i=0;i<m.people.length();i++)people.add(m.people.optJSONObject(i).optString("name"));
+    Set<String> ready=FavorPromotion.eligible(m.store,m.p,people);
+    m.heading(m.content,"突破目标");
+    LinearLayout card=m.card(m.content);
+    m.option(card,"突破范围",who.isEmpty()?"全部达标器者":who+" · "+WeeklyProject.favorText(m.store.favor(m.p,who)),()->
+      m.select("突破范围",Arrays.asList("全部达标器者","指定器者"),i->{
+        if(i==0)WeeklyProject.save(m,FavorPromotion.TARGET,"");
+        else WeeklyProject.people(m,FavorPromotion.TARGET,"选择突破器者");
+      }));
+    m.divider(card);
+    m.option(card,"突破上限",limit+" 级",()->new AlertDialog.Builder(m)
+        .setTitle("突破上限").setSingleChoiceItems(favorSteps(),limit-2,
+            (d,i)->{d.dismiss();WeeklyProject.save(m,FavorPromotion.CEILING,i+2);})
+        .setNegativeButton("取消",null).show());
+    flags(m,card,"任务结束后自动突破本次达标的器者",FavorPromotion.AUTO,false);
+    TextView hint=m.secondary("按以上范围和上限执行。只点亮已有好感可解锁的节点，保留剩余好感，不赠送物资。",13);
+    m.pad(hint,14,10);card.addView(hint);
+    m.heading(m.content,"本账号进度");
+    LinearLayout progress=m.card(m.content);
+    boolean initial=who.isEmpty()&&!FavorBook.initialized(m.store,m.p);
+    m.option(progress,who.isEmpty()?"已达标 "+ready.size()+" 位":"当前进度",
+        initial?"首次运行时读取器者好感度":!who.isEmpty()?who+" · "+WeeklyProject.favorText(m.store.favor(m.p,who))
+        :ready.isEmpty()?"暂无可突破的记录":String.join("、",ready),
+        ()->WeeklyProject.people(m,null,"本账号好感度"));
+    m.divider(progress);
+    m.option(progress,who.isEmpty()?"同步达标器者":"同步 "+who+" 的好感度","只读取游戏内等级和进度",()->m.startSpecial("preview"));
+  }
   static void draw(Main m){
     JSONObject data;
     try{data=m.store.asset("growth.json");}catch(Exception e){m.toast("读取培养资料失败");return;}
     int k=mode(m.p);
-    LinearLayout types=m.row(m.content);
-    for(int i=0;i<4;i++){
+    boolean compact=m.getResources().getConfiguration().screenWidthDp<510;
+    if(!compact)m.tabs(m.content,MODES,k,j->{if(!m.active()){Store.put(m.p,"growMode",j);m.persist();m.go(m.page);}});
+    LinearLayout types=compact?m.row(m.content):null;
+    for(int i=0;compact&&i<MODES.length;i++){
+      if(compact&&i==3){m.space(m.content,5);types=m.row(m.content);}
       int j=i;
       TextView t=m.text(MODES[i],14,true);
       t.setGravity(17);t.setTextColor(k==i?m.white:m.green);
       m.touchable(t,k==i?m.green:m.soft,10,false,()->{if(!m.active()){Store.put(m.p,"growMode",j);m.persist();m.go(m.page);}});
-      if(i!=0)m.space(types,5);
+      if(i!=0&&(!compact||i!=3))m.space(types,5);
       types.addView(t,new LinearLayout.LayoutParams(0,m.dp(48),1));
     }
+    if(k==FAVOR){favor(m);return;}
     m.heading(m.content,"培养目标");
     LinearLayout goal=m.card(m.content);
     m.option(goal,k==0||k==3?"选择器者":"盈级武器",who(m.p).isEmpty()?"请选择":who(m.p),()->pick(m,data,k));
@@ -186,12 +236,14 @@ final class GrowthProject {
       m.option(goal,"本次洗练上限",m.p.optInt("growTries",10)+" 次",()->m.numbers("growTries","本次洗练上限",new int[]{1,2,3,5,10,20,30,50,100,200}," 次"));
     }else{
       m.divider(goal);
-      int size=k==0?120:k==1?60:6;
-      List<String> labels=new ArrayList<>();
-      for(int i=1;i<=size;i++)labels.add(k==3?PHASES[i-1]:i+" 级");
-      String title=k==3?"焕彰阶段":"目标等级";
-      m.option(goal,title,m.p.has("growGoal"+k)?labels.get(Math.max(0,Math.min(size,goal(m.p))-1)):"请选择",
-        ()->m.select(title,labels,i->WeeklyProject.save(m,"growGoal"+k,i+1)));
+      if(k==3){
+        int n=goal(m.p);
+        m.option(goal,"焕彰阶段",m.p.has("growGoal3")&&n>=1&&n<=PHASES.length?PHASES[n-1]:"请选择",
+            ()->m.select("焕彰阶段",Arrays.asList(PHASES),i->WeeklyProject.save(m,"growGoal3",i+1)));
+      }else{
+        m.option(goal,"目标等级",m.p.has("growGoal"+k)?goal(m.p)+" 级":"请选择",
+            ()->GrowthLevel.show(m,k));
+      }
       if(k==0&&m.p.has("growGoal0")){
         int target=goal(m.p);
         if(target>=90&&target<=100)flags(m,goal,"点亮 90 级下方的生命强化","growLife90",false);
@@ -205,13 +257,18 @@ final class GrowthProject {
       m.option(c,"先查缺口","开始培养前自动核算，也可单独查看",()->m.startSpecial("preview"));
       GrowthBudget.draw(m,c);
       flags(m,c,"优先使用对应物资自选包","growBoxes",true);
-      flags(m,c,"合成或兑换不能直接刷取的材料","growMake",true);
+      flags(m,c,"合成不能直接刷取的材料","growMake",true);
+      if(k==1){
+        flags(m,c,"易物所补齐武器突破材料","growTrade",false);
+        TextView rule=m.secondary("先在资料工具读取兑换库存。自选包用完后，按突破缺口从招集易市补货，再刷取缺少的材料。",12);
+        m.pad(rule,14,8);c.addView(rule);
+      }
       flags(m,c,"体力不足时使用体力药","growMedicine",false);
       m.heading(m.content,"允许消耗体力速通");
       LinearLayout farm=m.card(m.content);
       for(int i=0;i<CATEGORIES.length;i++){
         if(k==1&&(i==0||i==2||i==3||i==6)||k!=1&&(i==1||i==5)||k==3&&(i==3||i==4||i==6))continue;
-        flags(m,farm,CATEGORIES[i],"growFarm"+i,false);
+        flags(m,farm,CATEGORIES[i],"growFarm"+i,false,materialArt(i,data.optJSONObject("professions").optString(who(m.p))));
       }
     }
   }

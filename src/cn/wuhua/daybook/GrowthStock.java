@@ -207,6 +207,19 @@ final class GrowthStock {
       int n=Math.min(left.get(pack),plan.need.get(name)-plan.stock.getOrDefault(name,0));
       if(n>0){box(name,pack,n);GrowthPlan.add(left,pack,-n);}
     }
+    farm(game,new BattleFavor(r));
+    for(String name:plan.craft.keySet()){
+      int n=plan.craft.get(name);
+      while(n>0){
+        exchange();
+        int batch=Math.min(20,n);
+        new WeeklyExchange(a).make(name,batch);
+        n-=batch;
+      }
+    }
+  }
+
+  private void farm(GameData game,BattleFavor gains)throws Exception{
     for(Map.Entry<String,Integer> e:plan.farm.entrySet()){
       JSONArray stage=game.stages.getJSONArray(game.index(e.getKey()));
       int price=stage.getInt(3),remaining=e.getValue();
@@ -225,18 +238,9 @@ final class GrowthStock {
         int n=Math.min(10,Math.min(remaining,balance/price));
         JSONObject config=new JSONObject(r.p.toString()).put(GameData.KEY,e.getKey()).put("runs",n);
         r.stage("培养 · 补齐材料",stage.getString(2)+" ×"+n);
-        String result=new Play(r,game,config).stamina();
+        String result=new Play(r,game,config).stamina(gains);
         if(!result.endsWith("已结算 "+n+" 次"))throw new Exception(result+"，停止后续消耗");
         remaining-=n;
-      }
-    }
-    for(String name:plan.craft.keySet()){
-      int n=plan.craft.get(name);
-      while(n>0){
-        exchange();
-        int batch=Math.min(20,n);
-        new WeeklyExchange(a).make(name,batch);
-        n-=batch;
       }
     }
   }

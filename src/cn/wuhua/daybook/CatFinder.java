@@ -189,8 +189,10 @@ final class CatFinder {
         SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
   }
 
-  void resetView() {
-    sites.resetView();
+  void resetView() {resetView(false);}
+
+  void resetView(boolean panning) {
+    sites.resetView(panning);
     if (deskJump != null) deskJump.reset();
     if (cover != null) cover.reset();
     last = null;
@@ -253,6 +255,8 @@ final class CatFinder {
               pixels, new Rect(last.x - 105, last.y - 92, last.x + 105, last.y + 92), reject);
       if (visible(pixels,q)) return remember(q, lastSprite, stamp);
     }
+    Point runner=sites.passingCat(pixels,reject);
+    if(runner!=null){last=null;return runner;}
     Point face = restingFace.locate(pixels, reject);
     if (!visible(pixels,face)) face = curledTail.locate(pixels, reject);
     if (!visible(pixels,face)) face = sites.locate(pixels, reject);

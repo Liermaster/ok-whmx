@@ -208,6 +208,26 @@ final class Store {
     prefs.edit().putString("batchOrder", result.toString()).apply();
   }
 
+  boolean hasFavor(JSONObject profile) {
+    String account = accountKey(profile);
+    if (account.isEmpty()) return false;
+    String prefix = account + "/";
+    for (Map.Entry<String, ?> entry : context.getSharedPreferences("favor", 0).getAll().entrySet()) {
+      if (entry.getKey().startsWith(prefix) && entry.getKey().length() > prefix.length()
+          && entry.getValue() instanceof String && !((String) entry.getValue()).trim().isEmpty())
+        return true;
+    }
+    return false;
+  }
+
+  void setFullFavor(JSONObject profile, Set<String> names) {
+    if (accountKey(profile).isEmpty() || names.isEmpty()) return;
+    SharedPreferences.Editor batch = context.getSharedPreferences("favor", 0).edit();
+    for (String name : names)
+      if (!name.isEmpty()) batch.putString(favorKey(profile, name), FavorBook.MAX.display());
+    batch.apply();
+  }
+
   String favor(JSONObject p, String character) {
     return context.getSharedPreferences("favor", 0).getString(favorKey(p, character), "");
   }

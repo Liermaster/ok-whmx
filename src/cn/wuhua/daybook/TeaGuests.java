@@ -58,6 +58,8 @@ final class TeaGuests {
     return best;
   }
 
+  boolean known(){return learned.length()>0||recorded!=null&&recorded.length()>0;}
+
   double score(int[] sample) {
     return Math.max(0, 1 - Math.min(distance(sample, recorded), distance(sample, learned)) / 57.0);
   }

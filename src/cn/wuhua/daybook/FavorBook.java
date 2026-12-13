@@ -10,6 +10,11 @@ final class FavorBook {
   final Runner r;
   final WeeklyActions a;
   final Map<String,String> names=new LinkedHashMap<>();
+  final Set<String> refreshed=new LinkedHashSet<>();
+
+  static final class Unconfirmed extends Exception {
+    Unconfirmed(String message){super("好感度 · "+message);}
+  }
   FavorBook(Runner r)throws Exception{
     this.r=r;
     a=new WeeklyActions(r);
@@ -20,8 +25,18 @@ final class FavorBook {
     }
   }
   static String key(JSONObject p){return "favorDetails."+Store.accountKey(p);}
-  static String stamp(Store s,JSONObject p){return s.prefs.getString(key(p),"首次使用时读取器者感应进度");}
-  static boolean initialized(Runner r){return r.store.prefs.contains(key(r.p));}
+  static String stamp(Store s,JSONObject p){
+    String last=s.prefs.getString(key(p),null);
+    if(last!=null)return last;
+    return s.hasFavor(p)?"已有好感度记录 · 点击刷新全员":"首次使用时读取器者感应进度";
+  }
+  static boolean initialized(Runner r){
+    return initialized(r.store,r.p);
+  }
+  static boolean initialized(Store store,JSONObject p){
+    return store.prefs.contains(key(p))||store.hasFavor(p);
+  }
+  static final Progress MAX=new Progress(10,0,0);
 
   static final class Progress {
     final int level,current,limit;
@@ -29,8 +44,11 @@ final class FavorBook {
     String display(){return level+" 级 · "+(level==10?"已满":current+"/"+limit);}
     boolean capped(){return level==10||current>=limit;}
   }
+  static boolean maxed(String saved){
+    return saved.equals("已满")||saved.equals("10")||saved.equals(MAX.display());
+  }
   static boolean capped(String saved){
-    if(saved.equals("已满")||saved.equals("10")||saved.equals("10 级 · 已满"))return true;
+    if(maxed(saved))return true;
     Matcher m=Pattern.compile("([0-9]{1,7})/([0-9]{1,7})$").matcher(saved);
     return m.find()&&Integer.parseInt(m.group(1))>=Integer.parseInt(m.group(2));
   }
@@ -49,7 +67,9 @@ final class FavorBook {
     // The strip moves with the relationship node. The last digit can be clipped
     // in the full-screen OCR when the background is dark.
     Progress best=null;
-    for(Rect rect:new Rect[]{new Rect(40,501,986,691),Runner.ALL}){
+    Rect lastNode=r.v.anchored(new Rect(680,580,993,685),640,720);
+    for(Rect rect:new Rect[]{new Rect(40,501,986,691),Runner.ALL,lastNode}){
+      if(rect==lastNode&&best!=null&&best.level!=9)continue;
       for(Ocr.Word w:r.v.words(rect)){
         if(w.box.centerX()>990||w.box.centerY()<491)continue;
         Progress value=parse(w.text);
@@ -64,7 +84,9 @@ final class FavorBook {
     return best;
   }
 
-  int badge()throws Exception{
+  int badge()throws Exception{return badge(a);}
+  static int badge(WeeklyActions actions)throws Exception{
+    Runner r=actions.r;
     Point center=r.v.anchored(54,197,0,0);
     int pulse=0,red=0;
     for(int dx=-13;dx<=13;dx++){
@@ -85,48 +107,91 @@ final class FavorBook {
     }
     return -1;
   }
+  // Character artwork can obscure the small heading for a frame. Require the
+  // detail controls as well, never identify a character from the artwork or level.
+  static boolean detailPage(WeeklyActions a)throws Exception{
+    boolean archive=a.text("器者档案");
+    boolean training=a.text("深造")&&a.text("考核");
+    return a.title("器者")&&(archive||training||a.text("换装"))
+        ||archive&&training&&(a.text("致知")||a.text("换装"));
+  }
   String detail()throws Exception{
-    if(!a.title("器者"))return "";
+    if(!detailPage(a))return "";
     String name=new GameReader.Screen(r.v.words(Runner.ALL)).detailName();
     String key=RoleLabel.key(name);
-    if(!names.containsKey(key)){
-      Point point=r.v.anchored(335,622,0,720);
-      String crop=RoleLabel.at(r.v,point.x,point.y,298,44);
-      if(names.containsKey(crop)||name.isEmpty())key=crop;
+    if(names.containsKey(key))return names.get(key);
+    Point point=r.v.anchored(335,622,0,720);
+    String crop=RoleLabel.at(r.v,point.x,point.y,298,44);
+    if(names.containsKey(crop))return names.get(crop);
+    return PublicUpdates.name(name)&&key.equals(crop)?name:"";
+  }
+  void requireDetail(String expected)throws Exception{
+    for(int i=0;i<5;i++){
+      if(i>0){r.sleep(320);r.shot();}
+      String name=detail();
+      if(!name.isEmpty()&&(expected.isEmpty()||name.equals(expected)))return;
     }
-    return names.getOrDefault(key,PublicUpdates.name(name)?name:"");
+    throw new Unconfirmed(expected.isEmpty()?"未确认首位器者":"未确认 "+expected+" 的器者详情");
+  }
+  // Both home() and company() can be entered from a tea preflight. Unwind one
+  // verified page at a time. Do not press a gift or confirmation button.
+  static Point returnButton(Runner r)throws Exception{
+    WeeklyActions a=new WeeklyActions(r);
+    FavorOrder order=new FavorOrder(a);
+    if(order.dialog())return order.cancel();
+    if(roster(a)||detailPage(a)||a.sharePage()&&a.text("一键选择")&&!a.text("全部清空"))
+      return r.v.anchored(55,32,0,0);
+    return null;
   }
   void back()throws Exception{
     r.navigate(r.v.anchored(55,32,0,0));r.sleep(970);r.shot();
   }
   Progress readDetail(String name)throws Exception{
-    a.require(!name.isEmpty()&&name.equals(detail()),"未确认当前器者");
+    Progress value=openProgress(name);
+    if(value==MAX||value==null&&name.equals(detail()))return value;
+    back();
+    requireDetail(name);
+    return value;
+  }
+  // Return on the progress page for callers which need the actual next node.
+  // A confirmed max heart stays on the character detail page.
+  Progress openProgress(String name)throws Exception{
+    if(name.isEmpty())throw new Unconfirmed("未确认当前器者");
+    requireDetail(name);
     int level=badge();
     if(level==10){
-      r.sleep(190);r.shot();
-      return name.equals(detail())&&badge()==10?new Progress(10,0,0):null;
+      for(int i=0;i<4;i++){
+        r.sleep(i==0?190:320);r.shot();
+        if(name.equals(detail())&&badge()==10)return MAX;
+      }
+      requireDetail(name);
+      return null;
     }
     r.navigate(r.v.anchored(54,197,0,0));r.sleep(1000);r.shot();
     Progress value=null;
-    for(int attempt=0;attempt<4;attempt++){
+    // A sparkle crosses the digits periodically. Wait for two clean frames,
+    // never fill in an obscured digit or turn a partial reading into a cap.
+    final int attempts=6;
+    for(int attempt=0;attempt<attempts;attempt++){
       if(a.sharePage()&&a.text("一键选择")&&!a.text("全部清空")){
-        Progress observed=progress();
+        Progress observed=FavorGain.confirmed(progress());
         if(observed!=null&&(level<1||observed.level==level)){
           if(value!=null&&value.display().equals(observed.display()))break;
           value=observed;
         }else value=null;
       }
-      if(attempt==3){value=null;break;}
+      if(attempt==attempts-1){value=null;break;}
       r.sleep(340);r.shot();
     }
-    a.require(a.sharePage(),"未能确认感应页");
-    back();
-    a.require(name.equals(detail()),"感应页返回后器者已变化");
+    if(name.equals(detail()))return null; // No page transition. Do not go back twice.
+    if(!a.sharePage()||!a.text("一键选择")||a.text("全部清空"))
+      throw new Unconfirmed("未能确认 "+name+" 的感应页");
     return value;
   }
-  boolean roster()throws Exception{
-    return new GameReader.Screen(r.v.words(Runner.ALL)).roster();
+  static boolean roster(WeeklyActions a)throws Exception{
+    return new GameReader.Screen(a.r.v.words(Runner.ALL)).roster();
   }
+  boolean roster()throws Exception{return roster(a);}
   Point entry()throws Exception{
     if(!r.homeScreen())return null;
     Point fromLayout=HomeMenu.button(r.v,"readHomeRoster");
@@ -134,7 +199,7 @@ final class FavorBook {
   }
   void open()throws Exception{
     r.shot();
-    if(roster())return;
+    if(roster()||new FavorOrder(a).dialog())return;
     r.home();
     r.openPage("器者列表",this::entry,
         ()->roster()?new Point():null,30000);
@@ -142,13 +207,13 @@ final class FavorBook {
   void first()throws Exception{
     String prev="";
     for(int i=0;i<32;i++){
-      a.require(roster(),"未确认器者列表");
+      if(!roster())throw new Unconfirmed("未确认器者列表");
       StringBuilder labels=new StringBuilder();
       for(Ocr.Word w:new GameReader.Screen(r.v.words(Runner.ALL)).cards())labels.append(w.text);
       String here=labels.toString();
       if(!here.isEmpty()&&here.equals(prev)){
-        a.click(74,193,1330);
-        a.require(!detail().isEmpty(),"未确认首位器者");
+        r.navigate(r.v.anchored(74,193,0,0));r.sleep(1330);r.shot();
+        requireDetail("");
         return;
       }
       prev=here;
@@ -158,11 +223,16 @@ final class FavorBook {
   }
   String next(String previous)throws Exception{
     for(int i=0;i<2;i++){
-      a.require(a.title("器者"),"器者详情已变化");
+      requireDetail(previous);
       r.drag(722,470,253,470,520);r.sleep(1040);r.shot();
-      String next=detail();
-      if(next.isEmpty()){r.sleep(560);r.shot();next=detail();}
-      if(!next.isEmpty()&&!next.equals(previous))return next;
+      String here="";
+      for(int frame=0;frame<5;frame++){
+        if(frame>0){r.sleep(310);r.shot();}
+        here=detail();
+        if(!here.isEmpty()&&!here.equals(previous))return here;
+        if(previous.equals(here)&&frame>=2)break;
+      }
+      if(!previous.equals(here))throw new Unconfirmed(previous+" 后未能确认下一位器者");
     }
     return "";
   }
@@ -171,36 +241,62 @@ final class FavorBook {
     Set<String> found=new LinkedHashSet<>();
     if(targets!=null){
       for(String name:targets){
-        open();a.actor(name);
+        open();a.actor(name,this);
         Progress value=readDetail(name);
         if(value==null)throw new Exception("未确认 "+name+" 的当前好感进度");
         r.store.setFavor(r.p,name,value.display());found.add(name);
         back();
       }
     }else{
-      open();first();
+      open();
+      FavorOrder order=new FavorOrder(a);
+      order.apply();
+      first();
       Set<String> visited=new LinkedHashSet<>();
+      boolean returned=false;
       String name=detail();
       while(!name.isEmpty()&&visited.add(name)&&visited.size()<=Math.max(names.size()+15,200)){
         r.progress("器者好感 · "+visited.size()+" · "+name);
         Progress value=readDetail(name);
         if(value!=null){r.store.setFavor(r.p,name,value.display());found.add(name);}
         else r.log("好感待复核 · "+name+"，保留原记录");
+        // An experience strip can be capped below Lv.10. Only a twice-confirmed
+        // max-level badge makes the remainder of this ascending roster certain.
+        if(value!=null&&value.level==10){
+          r.log("好感度 · "+name+" 是首位满级器者，后续只读名单");
+          back();
+          returned=true;
+          Set<String> rest=new FavorTail(this,order).read(name,visited);
+          r.svc.check(r.token);
+          r.store.setFullFavor(r.p,rest);
+          found.addAll(rest);
+          visited.addAll(rest);
+          r.log("好感度 · 已将后续 "+rest.size()+" 位器者记为满级");
+          break;
+        }
         name=next(name);
       }
-      if(found.isEmpty())throw new Exception("未读到器者好感");
-      back();
+      if(found.isEmpty())throw new Unconfirmed("未读到器者好感");
+      if(!returned&&!name.isEmpty()&&!name.equals(visited.iterator().next()))
+        throw new Unconfirmed("列表顺序未确认，已保留本次读取的 "+found.size()+" 位");
+      if(!returned)back();
       String time=new java.text.SimpleDateFormat("MM/dd HH:mm",Locale.ROOT).format(new Date());
       r.store.prefs.edit().putString(key(r.p),time+" · 已读取 "+found.size()+" / "+visited.size()+" 位").apply();
     }
     r.home();
+    refreshed.addAll(found);
     String result=targets==null?"已记录 "+found.size()+" 位器者好感":String.join("、",found)+" · "+r.store.favor(r.p,found.iterator().next());
     r.log("好感度 · "+result);
     return result;
   }
-  void refresh(String name)throws Exception{
-    try{r.progress("复查好感 · "+name);read(Collections.singleton(name));}
-    catch(Exception error){r.svc.guard(r.token);r.log("待复核 · "+name+" 好感度 · "+error.getMessage());r.home();}
+  void beforeTea()throws Exception{
+    if(initialized(r))return;
+    try{manual();}
+    catch(Unconfirmed e){
+      r.svc.check(r.token);
+      r.log("好感度全量检查待复核 · "+e.getMessage()+"，品茗结算后仅更新本次器者");
+      r.home();
+    }
   }
   String manual()throws Exception{return read(null);}
 }

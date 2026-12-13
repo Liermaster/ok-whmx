@@ -117,18 +117,25 @@ final class GameData {
           .put("branches", note.getJSONArray("branches"));
       if(note.has("profession"))person.put("profession",Professions.valid(note.optString("profession")));
       JSONArray teas = person.getJSONArray("teas");
-      JSONObject publicLeaves = changes.optJSONObject("preferredTeas");
-      JSONArray known = publicLeaves == null ? null : publicLeaves.optJSONArray(name);
-      if (known != null)
-        for (int i = 0; i < known.length(); i++)
-          if (!offers(person, known.getString(i))) teas.put(known.getString(i));
       String leaf = note.optString("leaf");
       if (!leaf.isEmpty() && !offers(person, leaf)) teas.put(leaf);
       if (!leaf.isEmpty() && hasAnswers(note) && person.optJSONObject("byTea")!=null)
         person.getJSONObject("byTea").put(leaf,note);
       characters.put(name, person);
     }
-    for (JSONObject p : characters.values()) people.put(p);
+    // A tea can be identified before a conversation has been transcribed.
+    // Never discard manually selected leaves, alternate conversations or local images.
+    for (JSONObject person : characters.values()) {
+      for(String layer : new String[]{"teaLinks","preferredTeas"}){
+        JSONObject leaves=changes.optJSONObject(layer);
+        JSONArray known=leaves==null?null:leaves.optJSONArray(person.getString("name"));
+        for(int i=0;known!=null&&i<known.length();i++){
+          String leaf=known.optString(i).trim();
+          if(!leaf.isEmpty()&&!offers(person,leaf))person.getJSONArray("teas").put(leaf);
+        }
+      }
+      people.put(person);
+    }
   }
 
   static JSONArray observedRow(JSONObject item) throws JSONException {

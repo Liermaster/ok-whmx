@@ -36,10 +36,27 @@ public final class DailyService extends AccessibilityService {
   boolean portraitDialogOnLandscape;
   final Rect shotWindow = new Rect(), shotCrop = new Rect();
   volatile long frameUptime;
-  boolean streamFrame;
+  private boolean pairedFrame, pairedUnavailable;
   private long lastWindowRequest, lastDisplayRequest;
   private int lastWindowId = -1, lastDisplayId = -1;
-  boolean useDisplayCapture;
+  private final WindowRetry windowRetry = new WindowRetry();
+  boolean lookingForCats;
+
+  // A slow cold start must not pin the rest of the queue to display capture.
+  // Re-probe the same window with backoff. New windows can be tried immediately.
+  static final class WindowRetry {
+    int window=-1,display=-1,misses;
+    long retryAt;
+    void reset(){window=display=-1;misses=0;retryAt=0;}
+    boolean available(int d,int w,long now){
+      return d!=display||w!=window||now>=retryAt;
+    }
+    void missed(int d,int w,long now){
+      if(d!=display||w!=window)reset();
+      display=d;window=w;
+      retryAt=now+Math.min(30000L,1200L<<Math.min(5,misses++));
+    }
+  }
   private boolean refreshPending;
   private final Runnable periodic =
       new Runnable() {
@@ -112,7 +129,8 @@ public final class DailyService extends AccessibilityService {
     runId = token;
     game = p.optString("pkg");
     runningProfile = p;
-    useDisplayCapture = false;
+    windowRetry.reset();
+    pairedUnavailable = false;
     finishedUntil = 0;
     confirming = false;
     confirmed = false;
@@ -337,7 +355,7 @@ public final class DailyService extends AccessibilityService {
       hud.remove();
       return;
     }
-    String identity = (p.optBoolean("researchOnly") || p.optBoolean("trialOnly") || p.optBoolean("eventBattle") || p.optBoolean("eventOnly")) ? "当前游戏" : batchPosition() + Phones.mask(p.optString("phone"));
+    String identity = OverlayActions.currentGame(p) ? "当前游戏" : batchPosition() + Phones.mask(p.optString("phone"));
     String subtitle = active || showResult ? identity + "   " + detail : "";
     hud.show(target.display, p, active, active || showResult ? heading : "", subtitle, confirming);
   }
@@ -393,10 +411,20 @@ public final class DailyService extends AccessibilityService {
     }
   }
 
-  Bitmap screenshot(long t) throws Exception {
+  // Window and display requests have separate cooldowns. While tracking a moving
+  // cat, fill the gap between two window frames only on a verified full-screen game.
+  static final int FRAME_INTERVAL = 340;
+
+  static boolean useExtraFrame(long now, long windowAt, long displayAt) {
+    return windowAt > displayAt && now < windowAt + FRAME_INTERVAL - 65
+        && displayAt + 65 < windowAt;
+  }
+
+  Bitmap screenshot(long t, boolean trackingCat) throws Exception {
     guard(t);
     while (true) {
       guard(t);
+      if(hud.reviewing()){pause(t,95);continue;}
       GameWindow win = inputWindow();
       if (win == null) { sleepForCapture(t); continue; }
       Display d = getSystemService(DisplayManager.class).getDisplay(win.display);
@@ -404,25 +432,28 @@ public final class DailyService extends AccessibilityService {
       Point size = new Point();
       d.getRealSize(size);
       boolean direct =
-          !checkingAccount && !useDisplayCapture
+          !checkingAccount && windowRetry.available(win.display,win.id,SystemClock.uptimeMillis())
               && Build.VERSION.SDK_INT >= 34
               && win.bounds.left == 0
               && win.bounds.top == 0
               && Math.abs(win.bounds.width() - size.x) < 3
               && Math.abs(win.bounds.height() - size.y) < 3;
       long epoch = focusEpoch;
+      boolean extra = trackingCat && direct && !pairedUnavailable && lastWindowId == win.id
+          && useExtraFrame(SystemClock.uptimeMillis(), lastWindowRequest,
+              lastDisplayId == win.display ? lastDisplayRequest : 0);
       Bitmap b = null;
-      if (direct) {
+      if (direct && !extra) {
         try {
           if (lastWindowId == win.id)
-            pause(t, lastWindowRequest + 340 - SystemClock.uptimeMillis());
+            pause(t, lastWindowRequest + FRAME_INTERVAL - SystemClock.uptimeMillis());
           lastWindowId = win.id;
           lastWindowRequest = SystemClock.uptimeMillis();
-          b = capture(t, win, true);
+          b = capture(t, win, true, false);
         } catch (TimeoutException e) {
           check(t);
-          useDisplayCapture = true;
-          Store.log(this, "读取游戏窗口超时，改用游戏所在显示屏");
+          windowRetry.missed(win.display,win.id,SystemClock.uptimeMillis());
+          if(windowRetry.misses==1)Store.log(this, "读取游戏窗口超时，暂用整屏，稍后重试窗口取图");
           if (!inGame()) continue;
         } catch (ExecutionException e) {
           if (!inGame()) continue;
@@ -434,21 +465,38 @@ public final class DailyService extends AccessibilityService {
         if (b != null && (b.getWidth() != size.x || b.getHeight() != size.y)) {
           b.recycle();
           b = null;
+          windowRetry.missed(win.display,win.id,SystemClock.uptimeMillis());
           sleepForCapture(t);
+        }
+        if(b!=null){
+          if(windowRetry.misses>0)Store.log(this,"已恢复游戏窗口取图");
+          windowRetry.reset();
+          if(!lookingForCats)main.post(hud::windowFrame);
         }
       }
       if (b == null) {
         try {
-          if (lastDisplayId == win.display)
-            pause(t, lastDisplayRequest + 340 - SystemClock.uptimeMillis());
+          if (extra) {
+            long due = lastWindowRequest + FRAME_INTERVAL / 2;
+            if (lastDisplayId == win.display) due = Math.max(due, lastDisplayRequest + FRAME_INTERVAL);
+            pause(t, due - SystemClock.uptimeMillis());
+            if (epoch != focusEpoch || !inGame()) continue;
+          } else if (lastDisplayId == win.display) {
+            pause(t, lastDisplayRequest + FRAME_INTERVAL - SystemClock.uptimeMillis());
+          }
           lastDisplayId = win.display;
           lastDisplayRequest = SystemClock.uptimeMillis();
-          b = capture(t, win, false);
+          b = capture(t, win, false, extra);
         } catch (TimeoutException e) {
           check(t);
-          sleepForCapture(t);
+          if (extra) pairedUnavailable = true;
+          else sleepForCapture(t);
           continue;
         } catch (ExecutionException e) {
+          if (extra) {
+            pairedUnavailable = true;
+            continue;
+          }
           if (!inGame()) continue;
           if (e.getCause() instanceof CaptureFailure
               && (((CaptureFailure) e.getCause()).code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
@@ -472,9 +520,9 @@ public final class DailyService extends AccessibilityService {
         throw e;
       }
       frameEpoch = epoch;
-      streamFrame = false;
+      pairedFrame = extra;
       Rect crop = new Rect(win.bounds);
-      if (checkingAccount) maskOtherApps(b, win, size);
+      if (checkingAccount || extra) maskOtherApps(b, win, size);
       Bitmap gameFrame = crop.intersect(0, 0, size.x, size.y) ? gameFrame(b, crop, size) : null;
       if (gameFrame != b) b.recycle();
       if (gameFrame == null) {
@@ -518,7 +566,7 @@ public final class DailyService extends AccessibilityService {
     }
   }
 
-  Bitmap capture(long t, GameWindow win, boolean direct) throws Exception {
+  Bitmap capture(long t, GameWindow win, boolean direct, boolean extra) throws Exception {
     CompletableFuture<Bitmap> result = new CompletableFuture<>();
     AtomicLong captured = new AtomicLong();
     TakeScreenshotCallback cb =
@@ -529,7 +577,6 @@ public final class DailyService extends AccessibilityService {
               if (hw == null) throw new IllegalStateException("游戏画面为空");
               try {
                 Bitmap b = hw.copy(Bitmap.Config.ARGB_8888, !direct);
-                if (!direct) hud.mask(b, win.display);
                 captured.set(frame.getTimestamp());
                 if (!result.complete(b)) b.recycle();
               } finally {
@@ -556,20 +603,19 @@ public final class DailyService extends AccessibilityService {
             result.completeExceptionally(e);
           }
         };
-    if (direct) main.post(capture);
-    else
-      main.post(
-          () -> {
-            hud.displayCapture();
-            capture.run();
-          });
+    // Display frames, including extra cat frames, share one stable edge dock.
+    // Never blink the controls off and on between individual captures.
+    main.post(() -> {
+      if(result.isDone())return;
+      if(direct)capture.run();
+      else hud.prepareDisplay(capture);
+    });
     try {
-      Bitmap b = result.get(direct ? 850 : 3000, TimeUnit.MILLISECONDS);
+      Bitmap b = result.get(extra ? 190 : direct ? 1250 : 5200, TimeUnit.MILLISECONDS);
       frameUptime = captured.get();
       return b;
     } finally {
       result.cancel(false);
-
     }
   }
 
@@ -638,8 +684,8 @@ public final class DailyService extends AccessibilityService {
                   + (sent - decision)
                   + " moving="
                   + moving
-                  + " stream="
-                  + streamFrame);
+                  + " extraFrame="
+                  + pairedFrame);
           if (!dispatchGesture(
               g,
               new GestureResultCallback() {
@@ -657,7 +703,7 @@ public final class DailyService extends AccessibilityService {
         () -> {
           if (hud.overlaps(x, y, endX, endY)) {
             hud.cover(true);
-            main.postDelayed(dispatch, 32);
+            RunOverlay.afterLayout(dispatch);
           } else dispatch.run();
         });
     try {

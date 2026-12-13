@@ -15,7 +15,10 @@ final class EventProject {
     }
   }
   static String summary(Main m){
-    try{return "实战 "+EventCombat.order(m.p).size()+" 关 · "+(m.p.optBoolean("eventMedicine",false)?"缺体力时使用体力药":"不自动补充体力");}
+    return summary(m.p);
+  }
+  static String summary(JSONObject p){
+    try{return "实战 "+EventCombat.order(p).size()+" 关 · "+(p.optBoolean("eventMedicine",false)?"缺体力时使用体力药":"不自动补充体力");}
     catch(Exception e){return e.getMessage();}
   }
   static void set(Main m,String key,Object value){
@@ -62,14 +65,13 @@ final class EventProject {
     m.content.addView(m.action("检查活动更新",R.drawable.ui_search,false,m::checkEvents));
     JSONArray rows=history.board.optJSONArray("rows");
     if(rows==null)rows=new JSONArray();
-    String details=history.details();
     if(rows.length()==0){
       m.content.addView(m.secondary("当前使用内置关卡，可直接挑战。完整扫描后显示可速通关卡。",13));
     }else{
       m.content.addView(m.secondary(history.summary(),13));
     }
-    if(!details.isEmpty())m.content.addView(m.action("查看战斗关卡、速通和掉落",0,false,()->
-        new AlertDialog.Builder(m).setTitle("活动检查结果").setMessage(details).setPositiveButton("关闭",null).show()));
+    if(rows.length()>0)m.content.addView(m.action("查看战斗关卡、速通和掉落",0,false,()->
+        EventReport.open(m,history,"")));
     for(int k=0;k<3;k++){
       final int t=k;
       List<String> labels=new ArrayList<>();

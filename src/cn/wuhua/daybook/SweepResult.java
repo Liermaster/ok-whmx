@@ -54,6 +54,10 @@ final class SweepResult {
 
   // Called on the first result frame. Some frames show the heading while rewards are still animating.
   static void leave(Runner r) throws Exception {
+    leave(r,null); // A leftover screen at startup has no verified account.
+  }
+
+  static void leave(Runner r,BattleFavor gains) throws Exception {
     r.progress("等待结算动画播放完毕");
     int attempts = 0;
     long nextTap = 0;
@@ -66,6 +70,7 @@ final class SweepResult {
         Point button = finishButton(r);
         if (button != null && previous != null && Math.abs(button.x - previous.x) <= 10
             && Math.abs(button.y - previous.y) <= 10 && r.elapsed() >= nextTap) {
+          if(attempts==0&&gains!=null)gains.collect(null);
           attempts++;
           if (tapNavigation(r, button)) {
             r.progress("已点完成，等待退出结算页");

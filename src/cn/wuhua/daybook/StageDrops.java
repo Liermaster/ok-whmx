@@ -12,6 +12,9 @@ final class StageDrops {
     for (int kind = 0; kind < 3; kind++) {
       LinearLayout box = null;
       int items = 0;
+      boolean knownAmount = false;
+      for (StageCatalog.Drop d : s.drops)
+        if (d.kind == kind && !d.amount.isEmpty()) knownAmount = true;
       for (StageCatalog.Drop d : s.drops) {
         if (d.kind != kind) continue;
         if (box == null) {
@@ -23,6 +26,7 @@ final class StageDrops {
           title.setTextColor(ACCENT[kind]);
           u.stretch(head, title);
           String caption = kind == 0 ? "每次数量" : kind == 1 ? "命中时数量" : "";
+          if (!knownAmount && kind != 2) caption = "数量待核对";
           if (kind == 2) {
             Matcher m = Pattern.compile("累计\\s*(\\d+)\\s*次").matcher(s.note);
             if (m.find()) caption = "累计 " + m.group(1) + " 次";
@@ -32,7 +36,8 @@ final class StageDrops {
         if (items++ > 0) u.divider(box);
         LinearLayout row = u.row(box);
         u.pad(row, 13, 9);
-        row.setMinimumHeight(u.dp(40));
+        row.setMinimumHeight(u.dp(44));
+        u.picture(row,d.name,32);
         if (d.name.equals(material)) row.setBackgroundColor(0xfffff5d8);
         LinearLayout labels = new LinearLayout(u);
         boolean stack = u.getResources().getConfiguration().fontScale > 1.25f;
@@ -46,6 +51,7 @@ final class StageDrops {
         }
         u.stretch(row, labels);
         u.space(row, 8);
+        if (!knownAmount) continue;
         TextView count = u.text(d.quantity(), d.amount.isEmpty() ? 13 : 16, !d.amount.isEmpty());
         count.setTextColor(d.amount.isEmpty() ? DashboardUi.muted : DashboardUi.ink);
         count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);

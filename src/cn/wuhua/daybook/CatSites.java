@@ -14,8 +14,9 @@ final class CatSites {
   private static final int WIDTH = 1280;
   private final ArrayList<Pose> poses = new ArrayList<>();
   private final ArrayList<Pose> workshopShelf = new ArrayList<>();
-  private int next, row;
-  private boolean covered;
+  private final WorkshopShelf shelf;
+  private final ArrayList<Pose> runners=new ArrayList<>();
+  private int next, row, checked;
   private Pose tracked;
   private Point last;
   private long lastSeen;
@@ -24,6 +25,20 @@ final class CatSites {
     final Vision.Patch patch;
     final int[] offsets = new int[4], colors = new int[4];
     final boolean needsLandmark;
+    int earX,earY;
+    // A runner can vanish before the rotating all-pose scan comes back to it.
+    // Index one high-chroma interior ear pixel, then check the complete template.
+    boolean findEar(Bitmap image){
+      int best=0;
+      for(int y=1;y<patch.h-1;y++)for(int x=1;x<patch.w-1;x++){
+        int z=image.getPixel(x,y);
+        if((z>>>24)<205)continue;
+        int r=z>>16&255,g=z>>8&255,b=z&255;
+        int rank=r-g-Math.abs(b-g-14);
+        if(rank>best){best=rank;earX=x;earY=y;}
+      }
+      return best>=42;
+    }
     final Vision.Patch landmark;
     Pose(Bitmap image, Bitmap scene, boolean needsLandmark) {
       patch = new Vision.Patch(image);
@@ -68,6 +83,7 @@ final class CatSites {
   }
 
   CatSites(Context c, String room) throws Exception {
+    shelf=room.equals("工作间")?new WorkshopShelf(c):null;
     JSONArray all;
     try (InputStream in=c.getAssets().open("cat-sites.json")) {all=new JSONArray(Store.read(in));}
     ArrayList<ArrayList<Pose>> scales = new ArrayList<>();
@@ -77,6 +93,8 @@ final class CatSites {
       JSONArray entry=all.getJSONArray(i);
       if (!room.equals(entry.getString(0))) continue;
       String file=entry.getString(2);
+      String site=entry.getString(1);
+      boolean brief=site.equals("工08")||site.equals("工09")||site.equals("工04")||site.equals("工05")||site.equals("工10")||site.equals("工11");
       boolean shelf = "工01".equals(entry.getString(1)) || "工02".equals(entry.getString(1));
       try (InputStream in=c.getAssets().open("cat-sites/"+file)) {
         Bitmap original=BitmapFactory.decodeStream(in), scene=null;
@@ -88,6 +106,7 @@ final class CatSites {
           if(image.getWidth()>=9 && image.getHeight()>=6) {
             Pose pose = new Pose(image,landmark,scene!=null);
             scales.get(k).add(pose);
+            if(brief&&pose.findEar(image))runners.add(pose);
             if (shelf && landmark != null) {
               // Near the left edge the room may clip the outer part of the spotlight.
               // Keep the cabinet immediately around the partial head for verification.
@@ -110,13 +129,24 @@ final class CatSites {
   private static Bitmap scaled(Bitmap b,float scale){
     return Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),true);
   }
-  void resetView(){next=0;row=0;covered=false;tracked=null;last=null;}
-  boolean covered(){return covered || poses.isEmpty();}
+  void resetView(){resetView(false);}
+
+  void resetView(boolean panning){
+    // Keep rotating poses between adjacent camera stops, but start a fresh
+    // coverage count. Wrapping to index 0 alone is not a complete search.
+    if(!panning)next=0;
+    row=checked=0;
+    tracked=null;
+    last=null;
+  }
+  boolean covered(){return checked>=poses.size();}
 
   // Both left-cabinet poses show a burgundy ear near the upper left of the head.
   // Find that color in the shelf band, then verify the whole pose at that scale.
   Point shelfCat(int[] pixels, Point reject) {
-    if (workshopShelf.isEmpty()) return null;
+    if (shelf==null) return null;
+    Point shaded=shelf.locate(pixels,reject,false);
+    if(shaded!=null)return shaded;
     for (int y=52; y<420; y++) for (int x=0; x<WIDTH; x++) {
       int c=pixels[y*WIDTH+x], red=c>>16&255, green=c>>8&255, blue=c&255;
       if (red<62 || red>200 || red-green<24 || blue-green<2 || red-blue<8) continue;
@@ -135,7 +165,31 @@ final class CatSites {
     return null;
   }
 
-  private void advancePose(){row=0;if(++next==poses.size()){next=0;covered=true;}}
+  Point passingCat(int[] pixels,Point reject){
+    if(runners.isEmpty())return null;
+    Point visible=shelf.locate(pixels,reject,true);
+    if(visible!=null)return visible;
+    for(int y=45;y<713;y++)for(int x=0;x<WIDTH;x++){
+      int c=pixels[y*WIDTH+x],r=c>>16&255,g=c>>8&255,b=c&255;
+      if(r<65||r>220||g>115||r-g<37||r-b<15||b<g-6)continue;
+      for(int j=0;j<runners.size();j++){
+        Pose pose=runners.get(j);
+        int left=x-pose.earX,top=y-pose.earY,w=pose.patch.w,h=pose.patch.h;
+        if(left<0||top<0||left+w>WIDTH||top+h>720)continue;
+        if(!pose.anchors(pixels,top*WIDTH+left))continue;
+        int cx=left+w/2,cy=top+h/2;
+        if(reject!=null&&Math.abs(cx-reject.x)<20&&Math.abs(cy-reject.y)<17)continue;
+        if(pose.matches(pixels,left,top))return new Point(cx,cy);
+      }
+    }
+    return null;
+  }
+
+  private void advancePose(){
+    row=0;
+    if(++next==poses.size())next=0;
+    if(checked<poses.size())checked++;
+  }
 
   Point locate(int[] pixels,Point reject){
     if(poses.isEmpty())return null;

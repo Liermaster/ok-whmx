@@ -29,18 +29,83 @@ final class Play {
   }
 
   String stamina() throws Exception {
+    return stamina(new BattleFavor(r));
+  }
+
+  String stamina(BattleFavor gains) throws Exception {
     try {
-      return sweepStage();
+      return sweepStage(gains);
     } catch (SweepEnergy.Skip e) {
       return "跳过 · " + e.getMessage();
     }
   }
 
-  private String sweepStage() throws Exception {
+  private String sweepStage(BattleFavor gains) throws Exception {
     String stageKey = catalog.selectedKey(p);
     JSONArray stage = catalog.stages.optJSONArray(catalog.index(stageKey));
     if (stage == null) throw new Exception("所选关卡未开放或已下架，请重新选择刷取目标");
     if (!catalog.selectionCurrent(p, stage)) throw new Exception("活动期次、消耗或掉落已变，请重新选择刷取目标");
+    String name=stage.getString(2);
+    boolean event="活动限时".equals(stage.getString(0));
+    SweepEnergy energy=openSweep(stageKey,stage);
+    gains.preview();
+    int requested = p.optInt("runs", 1);
+    int limit = energy.runLimit(requested);
+    int batches, previous = -1, lastAdjusted = -1, unchanged = 0, unread = 0;
+    long nextAdjustment = 0;
+    Point ok;
+    while (true) {
+      r.watch();
+      if (SweepEnergy.shortagePrompt(r) != null) throw new SweepEnergy.Skip("游戏提示可用体力不足");
+      SweepPreview layout = sweepDialog() == null ? null : SweepPreview.locate(r);
+      batches = layout == null ? -1 : r.number(layout.counter);
+      if (batches < 1) {
+        previous = -1;
+        if (++unread >= 12) throw new Exception("未能读清速通预览中的次数，未提交速通");
+        continue;
+      }
+      if (r.elapsed() < nextAdjustment) { previous = -1; continue; }
+      if (batches != previous) { previous = batches; continue; }
+      boolean capped = batches < limit && lastAdjusted == batches && unchanged >= 2;
+      if (batches == limit || capped) {
+        ok = r.v.match("sutong_ok", layout.confirm);
+        if (ok == null) ok = r.v.match("duigou1", layout.confirm);
+        if (ok != null) break;
+        if (++unread >= 12) throw new Exception("未能确认速通按钮，未提交速通");
+        continue;
+      }
+      if (lastAdjusted == batches && unchanged >= 2)
+        throw new Exception("速通次数超过可用体力，未提交速通");
+      Point change = batches > limit ? layout.minus : layout.plus;
+      if (requested == 0 && batches < limit && lastAdjusted != batches) {
+        Point largest = r.exact("最大", layout.maximum);
+        if (largest != null) change = largest;
+      }
+      unchanged = lastAdjusted == batches ? unchanged + 1 : 1;
+      lastAdjusted = batches;
+      r.navigate(change);
+      unread = 0;
+      previous = -1;
+      nextAdjustment = r.elapsed() + 900;
+    }
+    if (event) {
+      GameData latest = new GameData(r.store);
+      JSONArray selected = latest.stages.optJSONArray(latest.index(stageKey));
+      if (!latest.selectionCurrent(p, selected)
+          || !latest.selectionRevision(selected).equals(catalog.selectionRevision(stage)))
+        throw new Exception("所选活动或掉落已更新，需要重选目标");
+    }
+    r.progress("提交 " + name + " 速通 " + batches + " 次");
+    r.submit(ok);
+    gains.submitted();
+    awaitSweepResult(name, batches, gains);
+    return name + "，已结算 " + batches + " 次";
+  }
+
+  private Point sweepDialog()throws Exception{return r.first(ALL,"@sweepDialog","@sutong_dialog","速通战斗");}
+
+  // This helper ends at the preview. The portrait reader cannot reach the submit path.
+  SweepEnergy openSweep(String stageKey,JSONArray stage)throws Exception{
     String path = stage.getString(1), name = stage.getString(2);
     String[] pathParts = path.split("／");
     String[] parts = name.split("·", 2);
@@ -139,7 +204,7 @@ final class Play {
       r.sleep(250);
     }
     if (event) verifyEventStage(stage, pathParts, name, energy);
-    Runner.ScreenButton preview = () -> r.first(ALL, "@sweepDialog", "@sutong_dialog", "速通战斗");
+    Runner.ScreenButton preview = this::sweepDialog;
     Runner.ScreenButton insufficient = () -> SweepEnergy.shortagePrompt(r);
     r.openPage("速通预览",
         () -> {
@@ -148,59 +213,14 @@ final class Play {
         },
         () -> insufficient.read() != null ? new Point() : preview.read());
     if (insufficient.read() != null) throw new SweepEnergy.Skip("游戏提示可用体力不足");
-    int requested = p.optInt("runs", 1);
-    int limit = energy.runLimit(requested);
-    int batches, previous = -1, lastAdjusted = -1, unchanged = 0, unread = 0;
-    long nextAdjustment = 0;
-    Point ok;
-    while (true) {
-      r.watch();
-      if (insufficient.read() != null) throw new SweepEnergy.Skip("游戏提示可用体力不足");
-      SweepPreview layout = preview.read() == null ? null : SweepPreview.locate(r);
-      batches = layout == null ? -1 : r.number(layout.counter);
-      if (batches < 1) {
-        previous = -1;
-        if (++unread >= 12) throw new Exception("未能读清速通预览中的次数，未提交速通");
-        continue;
-      }
-      if (r.elapsed() < nextAdjustment) { previous = -1; continue; }
-      if (batches != previous) { previous = batches; continue; }
-      boolean capped = batches < limit && lastAdjusted == batches && unchanged >= 2;
-      if (batches == limit || capped) {
-        ok = r.v.match("sutong_ok", layout.confirm);
-        if (ok == null) ok = r.v.match("duigou1", layout.confirm);
-        if (ok != null) break;
-        if (++unread >= 12) throw new Exception("未能确认速通按钮，未提交速通");
-        continue;
-      }
-      if (lastAdjusted == batches && unchanged >= 2)
-        throw new Exception("速通次数超过可用体力，未提交速通");
-      Point change = batches > limit ? layout.minus : layout.plus;
-      if (requested == 0 && batches < limit && lastAdjusted != batches) {
-        Point largest = r.exact("最大", layout.maximum);
-        if (largest != null) change = largest;
-      }
-      unchanged = lastAdjusted == batches ? unchanged + 1 : 1;
-      lastAdjusted = batches;
-      r.navigate(change);
-      unread = 0;
-      previous = -1;
-      nextAdjustment = r.elapsed() + 900;
-    }
-    if (event) {
-      GameData latest = new GameData(r.store);
-      JSONArray selected = latest.stages.optJSONArray(latest.index(stageKey));
-      if (!latest.selectionCurrent(p, selected)
-          || !latest.selectionRevision(selected).equals(catalog.selectionRevision(stage)))
-        throw new Exception("所选活动或掉落已更新，需要重选目标");
-    }
-    r.progress("提交 " + name + " 速通 " + batches + " 次");
-    r.submit(ok);
-    awaitSweepResult(name, batches);
-    return name + "，已结算 " + batches + " 次";
+    return energy;
   }
 
   void awaitSweepResult(String name, int batches) throws Exception {
+    awaitSweepResult(name,batches,null);
+  }
+
+  void awaitSweepResult(String name, int batches, BattleFavor gains) throws Exception {
     boolean continued = false;
     r.progress("等待 " + name + " 速通结算");
     while (true) {
@@ -220,7 +240,7 @@ final class Play {
         continue;
       }
       if (SweepResult.visible(r)) {
-        SweepResult.leave(r);
+        SweepResult.leave(r,gains);
         return;
       }
       if (SweepEnergy.shortagePrompt(r) != null) throw new SweepEnergy.Skip("游戏提示可用体力不足");
@@ -410,27 +430,6 @@ final class Play {
     throw new Exception("未进入所选关卡「"+name+"」的战前页，请核对开放和解锁状态");
   }
 
-  private boolean sharedCatFrame(FastCapture feed, long after, int wait) throws Exception {
-    FastCapture.Frame frame = feed.next(after, wait);
-    if (frame == null) return false;
-    Rect bounds = FastCapture.sharedViewport(v, frame.bitmap);
-    if (bounds == null) {
-      frame.bitmap.recycle();
-      return false;
-    }
-    int left = v.left, top = v.top, width = v.viewW, height = v.viewH;
-    v.frame(frame.bitmap, bounds);
-    v.left = left;
-    v.top = top;
-    v.viewW = width;
-    v.viewH = height;
-    r.svc.frameUptime = frame.uptime;
-    r.svc.streamFrame = true;
-    // Reacquire through the accessibility service before tapping a poster seen on the fast feed.
-    return PosterNotice.closeButton(v) == null && !GameConnection.strip(v)
-        && (!GameConnection.dialog(v) || GameConnection.retry(r)==null);
-  }
-
   private boolean inCatRoom(int room, String name) throws Exception {
     if (room == 0 && r.has("officeRoomLight")) return true;
     if (room == 2 && r.has("hallRoomTitle")) return true;
@@ -440,6 +439,12 @@ final class Play {
   }
 
   String cats() throws Exception {
+    r.svc.lookingForCats=true;
+    try{return searchCats();}
+    finally{r.svc.lookingForCats=false;}
+  }
+
+  private String searchCats() throws Exception {
     JSONArray points = new JSONArray(Store.read(r.svc.getAssets().open("cats.json")));
     String[] rooms = CompanyDoors.NAMES;
     Map<String, List<CatFinder.Sprite>> sprites = new HashMap<>();
@@ -450,8 +455,6 @@ final class Play {
       finders[i] = new CatFinder(r.svc, rooms[i], points, sprites, restingFace, curledTail);
     r.company();
     int count = 0;
-    FastCapture verified = null;
-    long verifiedEpoch = -1;
     int[] emptySweeps = new int[rooms.length];
     int workshopVisits = 0;
     search: while (count < 3) {
@@ -482,21 +485,7 @@ final class Play {
       }
       int room = doors.marked;
       r.log("抓猫 · 识别到" + rooms[room] + "门牌猫爪");
-      FastCapture feed = FastCapture.live;
-      if (feed != null && !r.svc.game.equals(feed.game)) feed = null;
       long epoch = r.svc.focusEpoch;
-      if (feed != null && (feed != verified || verifiedEpoch != epoch)) {
-        FastCapture.Frame overview = feed.next(-1, 0);
-        if (overview != null) {
-          if (FastCapture.sameView(v, overview.bitmap)) {
-            verified = feed;
-            verifiedEpoch = epoch;
-          }
-          overview.bitmap.recycle();
-        }
-      }
-      boolean fast = feed != null && verified == feed && epoch == verifiedEpoch;
-      long beforeEntry = SystemClock.uptimeMillis();
       Point entry = doors.entry[room];
       r.navigate(entry);
       CatFinder finder = finders[room];
@@ -506,7 +495,7 @@ final class Play {
       while (!inRoom) {
         r.svc.check(r.token);
         if (epoch != r.svc.focusEpoch) throw new DailyService.ScreenChanged();
-        if (!fast || !sharedCatFrame(feed, Math.max(beforeEntry, r.svc.frameUptime), 65)) r.shot();
+        r.catShot();
         inRoom = inCatRoom(room, rooms[room]);
         if (!inRoom && r.elapsed() >= nextEntry) {
           if (r.companyOverview()) {
@@ -529,14 +518,14 @@ final class Play {
       if (room == 3) entryCat = finder.teaSillCat(v.pixels);
       boolean entryTap = r.tapCat(finder, entryCat);
       r.log("抓猫 · 已进入" + rooms[room] + (entryTap ? "，已点击猫身" : "，定位猫身"));
-      CatPan pan = room <= 2 ? new CatPan(workshop, workshop ? workshopVisits++ : 0) : null;
-      boolean quickSweep = workshop && emptySweeps[room] == 0;
+      boolean patrol = workshop || room == 0;
+      CatPan pan = room <= 2 ? new CatPan(workshop, workshop ? workshopVisits++ : 0, patrol) : null;
       boolean hit = false;
       int preferredWait = emptySweeps[room] == 0 ? 60 : 90;
       for (int side = 0; !hit; side++) {
         CatLookout lookout = CatLookout.applies(room) ? new CatLookout(room) : null;
         int dwellSeconds = lookout != null && side > 0 ? 3 : preferredWait;
-        if (quickSweep) dwellSeconds = side == 0 ? 8 : 3;
+        boolean held = false;
         if (side > 0) {
           r.watch();
           if (catReward()) { hit = true; break; }
@@ -555,24 +544,24 @@ final class Play {
             r.company();
             continue search;
           }
-          if (pan != null) pan.drag(r, rooms[room]);
-        }
-        if (side > 0) {
-          finder.resetView();
-          r.shot();
-        }
-        if (!fast && feed != null) {
-          FastCapture.Frame shared = feed.next(-1, 0);
-          if (shared != null) {
-            fast = FastCapture.sameView(v, shared.bitmap);
-            shared.bitmap.recycle();
-            if (fast) {
-              verified = feed;
-              verifiedEpoch = epoch;
+          if (patrol) {
+            // The previous wait may have ended just as a cat emerged.
+            r.catShot();
+            Point late=finder.locate(v.pixels,r.svc.frameUptime);
+            if(late!=null){
+              held=true;
+              entryTap=r.tapCat(finder,late);
             }
           }
+          if (pan != null && !held) pan.drag(r, rooms[room]);
         }
-        String view = pan == null ? "" : side == 0 ? (lookout == null ? " · 当前视野" : " · 指定守候视角") : " · " + pan.directionLabel();
+        if (side > 0 && !held) {
+          finder.resetView(patrol);
+          r.catShot();
+        }
+        if (patrol) dwellSeconds=held?6:pan.dwell();
+        String view = pan == null ? "" : side == 0 ? (patrol || lookout == null ? " · 当前视野" : " · 指定守候视角") : " · " + pan.directionLabel();
+        if(patrol)view=" · 第 "+pan.circuit()+" 轮"+(held?" · 复查猫位":view);
         boolean office = finder.cover != null;
         Point fixture = office ? finder.cover.anchor(v) : null;
         if (fixture != null) pan.noteCover(fixture.x);
@@ -581,13 +570,13 @@ final class Play {
         String watching = monitors ? " · 守候模拟仪跳猫" : " · 等猫";
         String label = rooms[room] + view + (fixture == null ? watching
             : monitors ? " · 守候模拟仪和共振场域" : " · 守候共振场域两侧");
-        r.progress(lookout != null && side == 0 ? rooms[room] + " · 清理视野并定位"
+        r.progress(!patrol && lookout != null && side == 0 ? rooms[room] + " · 清理视野并定位"
             : label + " 0/" + dwellSeconds + " 秒");
         CatWatch observation = new CatWatch(dwellSeconds);
-        int nextUpdate = 10;
+        int stepSeconds=patrol?2:10, nextUpdate=stepSeconds;
         long nextRoomCheck = SystemClock.uptimeMillis() + 4000;
         boolean roomReady = true;
-        boolean awaitingLetter = side == 0 && entryTap;
+        boolean awaitingLetter = (side == 0 || held) && entryTap;
         if (awaitingLetter) r.progress(rooms[room] + " · 已点击猫身，等待感谢信");
         long firstTapAt = awaitingLetter ? SystemClock.uptimeMillis() : 0;
         long nextPlanterTap = firstTapAt + 450;
@@ -599,7 +588,7 @@ final class Play {
           boolean reuse = firstFrame && !awaitingLetter && SystemClock.uptimeMillis() - r.svc.frameUptime < 110;
           firstFrame = false;
           int beforeNetwork=r.connection.recoveries;
-          if (!reuse && (!fast || !sharedCatFrame(feed, r.svc.frameUptime, 65))) r.shot();
+          if (!reuse) r.catShot();
           if(beforeNetwork!=r.connection.recoveries){
             roomReady=false;observation.interrupted();
           }
@@ -619,7 +608,7 @@ final class Play {
           if (observation.seconds() >= nextUpdate) {
             r.progress(observation.complete() ? rooms[room] + " · 核对剩余猫位"
                 : label + " " + observation.seconds() + "/" + observation.limitSeconds() + " 秒");
-            nextUpdate = observation.seconds() + 10;
+            nextUpdate = observation.seconds() + stepSeconds;
           }
           // While a tap is pending the next frame may already be the letter or a moving cat.
           if (awaitingLetter && r.has("catLetter") && catReward()) { hit = true; break; }
@@ -634,7 +623,7 @@ final class Play {
           if (cat == null) cat = finder.locate(v.pixels, r.svc.frameUptime);
           if (cat == null) {
             if (!awaitingLetter && lookout != null && !r.has("catLetter")) {
-              if (lookout.prepare(r, finder, side == 0)) {
+              if (lookout.prepare(r, finder, !patrol && side == 0)) {
                 observation.interrupted();
                 continue;
               }
@@ -668,7 +657,7 @@ final class Play {
             observation.waitForNextAppearance(dwellSeconds);
           }
         } while (!hit && (!observation.complete()
-            || (!quickSweep && (lookout == null || side == 0) && !finder.coveredSites())));
+            || (!patrol && (lookout == null || side == 0) && !finder.coveredSites())));
       }
       emptySweeps[room] = 0;
       if (workshop) workshopVisits = 0;
@@ -690,23 +679,7 @@ final class Play {
     return true;
   }
 
-  String tea() throws Exception {
-    JSONObject person = null;
-    JSONArray people = catalog.people;
-    for (int i = 0; i < people.length(); i++)
-      if (people.getJSONObject(i).getString("name").equals(p.optString("char")))
-        person = people.getJSONObject(i);
-    if (person == null) throw new Exception("器者资料缺失");
-    String name = person.getString("name"), tea = p.optString("tea");
-    if (tea.isEmpty()) tea = person.getJSONArray("teas").optString(0);
-    JSONObject answers = GameData.answers(person, tea);
-    if (tea.isEmpty() || !GameData.offers(person, tea) || !GameData.hasAnswers(answers))
-      throw new Exception("请核对 " + name + " 的适配茶叶和对话资料");
-    FavorBook favor=new FavorBook(r);
-    if(!FavorBook.initialized(r))favor.manual();
-    else favor.read(Collections.singleton(name));
-    r.progress("邀约" + name + " · " + tea);
-    TeaShelf shelf = new TeaShelf(r, tea);
+  boolean openTeaShelf(TeaShelf shelf)throws Exception{
     Runner.ScreenButton table = () -> r.first(ALL, "@teaGreen1", "@teaGreen2", "@teaGreen0", "@teaGreen3", "@tea_chaqipao", "@tea_0", "@teaGame", "=茶");
     Runner.ScreenButton teaRoom = () -> r.first(new Rect(62,5,220,68),"@teaRoomMark","=茶室");
     Runner.ScreenButton teaReady = () -> teaRoom.read() != null
@@ -727,10 +700,41 @@ final class Play {
           (table.read() != null || teaReady.read() != null || r.has("teaRoomShelf")) ? new Point() : null,
           table, list);
       if (entry != null) r.openPage("茶单", table, list);
-      if (!shelf.visible()) return "跳过 · 品茗不可用";
+      if (!shelf.visible()) return false;
     }
+    return true;
+  }
+
+  String tea() throws Exception {
+    JSONObject person = null;
+    JSONArray people = catalog.people;
+    for (int i = 0; i < people.length(); i++)
+      if (people.getJSONObject(i).getString("name").equals(p.optString("char")))
+        person = people.getJSONObject(i);
+    if (person == null) throw new Exception("器者资料缺失");
+    String name = person.getString("name"), tea = p.optString("tea");
+    if (tea.isEmpty()) tea = person.getJSONArray("teas").optString(0);
+    if (!GameData.hasAnswers(GameData.answers(person,tea)))
+      throw new Exception("请先填写 "+name+" 的品茗选项");
+    if(!tea.isEmpty()&&!GameData.offers(person,tea))throw new Exception("请核对 "+name+" 的指定茶叶");
+    FavorBook favor=new FavorBook(r);
+    favor.beforeTea();
+    if(RoomPictures.all(r.svc,r.store.asset("looks.json"),name).length()==0&&!new TeaGuests(r,name).known())
+      new WardrobeScan(r).lookup(name);
+    if(tea.isEmpty()){
+      TeaAffinity match=new TeaAffinity(r);
+      tea=match.find(name);
+      if(tea.isEmpty())return "跳过 · "+name+" 的适配茶叶尚未识别，未消耗茶叶";
+    }
+    JSONObject answers=GameData.answers(person,tea);
+    if(!GameData.hasAnswers(answers))throw new Exception("请先填写 "+name+" 的品茗选项");
+    r.progress("邀约" + name + " · " + tea);
+    TeaShelf shelf = new TeaShelf(r, tea);
+    if(!openTeaShelf(shelf))return "跳过 · 品茗不可用";
     Point confirm = shelf.choose();
     if (confirm == null) return "跳过 · 茶叶或今日次数不足";
+    try{new TeaAffinity(r).observe(tea,confirm);}
+    catch(Exception e){r.svc.check(r.token);r.log("茶单头像未确认，保留原资料");}
     r.progress("已选" + tea + "，核对份数");
     int cx = confirm.x;
     int requested = p.optInt("cups",1);
@@ -758,7 +762,6 @@ final class Play {
     for (int i = 0; i < topics.length(); i++)
       options.add(topics.getString(i).replaceAll("[（(].*", "").replace("…", "").trim());
     String result=TeaConversation.finish(r,name,options,replies);
-    favor.refresh(name);
     return name + " · " + tea + "，" + result;
   }
 

@@ -179,6 +179,7 @@ final class GrowthRun {
       }
     }else{
       plan.levels(mode==1,name,level,cap,progress,goal);
+      if(mode==1)plan.weaponMaterials.addAll(plan.need.keySet());
       if(precisionPending())plan.precision(name);
       if(mode==0)branches.include(plan);
     }
@@ -225,10 +226,18 @@ final class GrowthRun {
       GrowthBudget.save(r,name+" 已达目标，所选节点均已完成");
       return name+" 已达目标";
     }
-    GrowthStock stock=new GrowthStock(r,plan);stock.read();plan.prepare(game.stages);
+    TradeRun market=mode==1&&r.p.optBoolean("growTrade")?new TradeRun(r):null;
+    if(market!=null&&market.book.pending()!=null)throw new Exception("请先在资料工具核对易物所扣款");
+    GrowthStock stock=new GrowthStock(r,plan);stock.read();
+    plan.prepare(game.stages,market==null?null:market.book);
     r.log("培养 · 总需 "+GrowthPlan.summary(plan.need)+(plan.xp>0?" · 经验 "+plan.xp:""));
     String gap=GrowthPlan.summary(plan.lack);
     String report=(gap.isEmpty()?"无需刷取":"缺口 "+gap)+" · 自选包 "+plan.boxes.values().stream().mapToInt(i->i).sum()+" 个 · 速通 "+plan.farm.values().stream().mapToInt(i->i).sum()+" 次";
+    if(plan.purchase.length()>0){
+      StringJoiner goods=new StringJoiner("、");
+      for(TradeBook.Offer o:TradeBook.offers.values())if(plan.purchase.has(o.id))goods.add(o.name+" ×"+plan.purchase.optInt(o.id));
+      report+=" · 易物所 "+goods+" · 消耗 "+TradeBook.totals(plan.purchase);
+    }else if(market!=null&&market.book.balance(0)<0)report+=" · 易物所库存未读取";
     if(!plan.craft.isEmpty())report+=" · 合成 "+GrowthPlan.summary(plan.craft);
     if(!plan.blocked.isEmpty())report+=" · 未解决 "+GrowthPlan.summary(plan.blocked);
     r.log("培养 · "+report);
@@ -236,8 +245,9 @@ final class GrowthRun {
     if(preview)return report;
     check(plan.blocked.isEmpty(),"材料未齐，未开始消耗 · "+GrowthPlan.summary(plan.blocked));
     r.stage("培养 · 核算完成",report);
+    if(plan.purchase.length()>0)market.spend(plan.purchase,true);
     stock.acquire(game);
-    if(!plan.farm.isEmpty()||!plan.boxes.isEmpty()||!plan.craft.isEmpty()){
+    if(plan.purchase.length()>0||!plan.farm.isEmpty()||!plan.boxes.isEmpty()||!plan.craft.isEmpty()){
       GrowthPlan audit=plan();
       new GrowthStock(r,audit).read();audit.prepare(game.stages);
       check(audit.farm.isEmpty()&&audit.boxes.isEmpty()&&audit.blocked.isEmpty()&&audit.craft.isEmpty(),"补充后库存仍不足，未继续消耗");

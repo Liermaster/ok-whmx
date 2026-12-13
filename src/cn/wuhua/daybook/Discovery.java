@@ -31,6 +31,7 @@ final class Discovery {
     if (seen.has("stages")) merged.put("observedStages", seen.getJSONObject("stages"));
     append(merged, GameData.overrides(store));
     merged.put("teaNotes", layer(store, "teaNotes"));
+    merged.put("teaLinks", layer(store,"teaLinks"));
     return merged;
   }
 

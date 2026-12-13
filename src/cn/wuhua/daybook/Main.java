@@ -12,23 +12,25 @@ import org.json.*;
 
 public final class Main extends DashboardUi {
   Store store;
-  JSONObject looks, p;
+  JSONObject looks, p, tradeDraft;
+  String tradeOwner="", tradeRevision="";
   JSONArray accounts, people;
   GameData game;
   long dataStamp;
   RoleForm roleForm;
-  int index, page, scrollY, weeklyTab;
+  int index, page, scrollY, weeklyTab, tradeTab, tradeShelf;
   boolean sorting, wide, split;
   String selectedTask = "stamina";
+  private Intent overlayRoute;
   LinearLayout body, content, details;
   ScrollView scroll;
   // Page IDs are saved across rotation and determine which task starts.
   // Both navigation layouts use the same independent display order.
-  private static final int DAILY = 0, ACCOUNTS = 1, JOURNAL = 2, RESEARCH = 3, TRIAL = 4, EVENT = 5, LIBRARY = 6, GROW = 7;
-  private static final int[] NAV_ORDER = {DAILY, RESEARCH, TRIAL, EVENT, GROW, JOURNAL, LIBRARY, ACCOUNTS};
-  private static final String[] SHORT_NAV = {"日常", "账号", "记录", "周常", "试炼", "活动", "资料", "培养"};
-  static final String[] NAV = {"日常队列", "账号管理", "执行记录", "周常", "自动试炼", "自动活动", "资料工具", "培养"};
-  static final int[] ICON = {R.drawable.ui_queue, R.drawable.ui_person, R.drawable.ui_log, R.drawable.ui_calendar, R.drawable.ui_trial, R.drawable.ui_play, R.drawable.ui_tune, R.drawable.ui_up};
+  static final int DAILY = 0, ACCOUNTS = 1, JOURNAL = 2, RESEARCH = 3, TRIAL = 4, EVENT = 5, LIBRARY = 6, GROW = 7, TRADE = 8;
+  private static final int[] NAV_ORDER = {DAILY, RESEARCH, TRIAL, GROW, TRADE, JOURNAL, LIBRARY, ACCOUNTS};
+  private static final String[] SHORT_NAV = {"日常", "账号", "记录", "周常", "战斗", "战斗", "资料", "培养", "兑换"};
+  static final String[] NAV = {"日常队列", "账号管理", "执行记录", "周常", "自动战斗", "自动战斗", "资料工具", "培养", "兑换与签到"};
+  static final int[] ICON = {R.drawable.ui_queue, R.drawable.ui_person, R.drawable.ui_log, R.drawable.ui_calendar, R.drawable.ui_trial, R.drawable.ui_play, R.drawable.ui_tune, R.drawable.ui_up, R.drawable.ui_market};
 
   @Override
   public void onCreate(Bundle saved) {
@@ -45,14 +47,39 @@ public final class Main extends DashboardUi {
     }
     if (saved != null) {
       page = saved.getInt("page");
-      weeklyTab = saved.getInt("weeklyTab");
+      weeklyTab = saved.getInt("weeklyTab");tradeTab=saved.getInt("tradeTab");tradeShelf=saved.getInt("tradeShelf");
       scrollY = saved.getInt("scroll");
       selectedTask = saved.getString("task", "stamina");
       if ("inventory".equals(selectedTask)) selectedTask="stamina";
       sorting = saved.getBoolean("sort");
-    }
+    } else overlayRoute = getIntent();
     draw();
     if (saved!=null && saved.getBundle("roleForm")!=null) showRoleForm(saved.getBundle("roleForm"));
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    overlayRoute = intent;
+  }
+
+  // Intent extras only select a screen. Never execute a task or edit a profile here.
+  private boolean routeFromOverlay() {
+    Intent route = overlayRoute;
+    overlayRoute = null;
+    if (route == null) return false;
+    int target = route.getIntExtra("overlayPage", -1);
+    if (target < 0 || target >= NAV.length) return false;
+    page = target;
+    sorting = false;
+    scrollY = 0;
+    if (target == RESEARCH) weeklyTab = Math.max(0, Math.min(2, route.getIntExtra("weeklyTab",0)));
+    String task = route.getStringExtra("selectedTask");
+    boolean specific = target == DAILY && Arrays.asList(Store.IDS).contains(task) && configurable(task);
+    if (specific) selectedTask = task;
+    draw();
+    if (specific && !split) openTask(task);
+    return true;
   }
 
   @Override
@@ -65,7 +92,7 @@ public final class Main extends DashboardUi {
       accounts = store.profiles();
       index = store.selected(accounts);
       p = accounts.optJSONObject(index);
-      redraw();
+      if (!routeFromOverlay()) redraw();
     }
     handler.removeCallbacks(liveFooter);
     handler.post(liveFooter);
@@ -86,7 +113,7 @@ public final class Main extends DashboardUi {
     super.onSaveInstanceState(out);
     if (roleForm!=null && !roleForm.saving) out.putBundle("roleForm",roleForm.snapshot());
     out.putInt("page", page);
-    out.putInt("weeklyTab",weeklyTab);
+    out.putInt("weeklyTab",weeklyTab);out.putInt("tradeTab",tradeTab);out.putInt("tradeShelf",tradeShelf);
     out.putInt("scroll", scroll == null ? 0 : scroll.getScrollY());
     out.putString("task", selectedTask);
     out.putBoolean("sort", sorting);
@@ -167,13 +194,13 @@ public final class Main extends DashboardUi {
     shell.addView(across, new LinearLayout.LayoutParams(-1, 0, 1));
     if (wide) {
       LinearLayout rail = column();
-      rail.setBackgroundColor(0xffe9eeea);
+      rail.setBackgroundColor(0xffe7efea);
       pad(rail, 12, 16);
       ScrollView railScroll = scrolling(rail);
       railScroll.setFillViewport(true);
-      across.addView(railScroll, lp(154, -1));
+      across.addView(railScroll, lp(166, -1));
       brand(rail);
-      space(rail, 26);
+      space(rail, 19);
       for (int id : NAV_ORDER) {
         if (id == JOURNAL) {
           space(rail, 5);
@@ -218,7 +245,7 @@ public final class Main extends DashboardUi {
     pad(content, wide ? 22 : 16, 15);
     scroll = scrolling(content);
     panes.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
-    if (split) {
+    if (split || page==TRADE&&tradeTab==0&&c.screenWidthDp>=955) {
       View rule = new View(this);
       rule.setBackgroundColor(line);
       panes.addView(rule, new LinearLayout.LayoutParams(1, -1));
@@ -240,7 +267,9 @@ public final class Main extends DashboardUi {
     else if (page == JOURNAL) journal();
     else if (page == LIBRARY) library();
     else {
-      if (page == RESEARCH) WeeklyProject.draw(this);
+      if(page==TRIAL||page==EVENT)tabs(content,new String[]{"自动试炼","自动活动"},page==TRIAL?0:1,k->go(k==0?TRIAL:EVENT));
+      if(page==TRADE)TradeProject.draw(this);
+      else if (page == RESEARCH) WeeklyProject.draw(this);
       else if (page == GROW) GrowthProject.draw(this);
       else if (page == TRIAL) TrialProject.draw(this);
       else EventProject.draw(this);
@@ -274,20 +303,22 @@ public final class Main extends DashboardUi {
     item.setOrientation(side ? 0 : 1);
     item.setGravity(side ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
     if (side) pad(item, 10, 0);
-    int col = page == n ? green : muted;
-    touchable(item, page == n && side ? 0xffd2e5da : 0, 10, false, () -> go(n));
-    item.setSelected(page == n);
+    boolean selected=page==n||n==TRIAL&&page==EVENT;
+    int col = selected ? white : muted;
+    touchable(item, selected ? green : 0, 10, false, () -> go(n));
+    item.setSelected(selected);
     item.setContentDescription(NAV[n]);
     item.addView(icon(ICON[n], col), lp(20, 20));
     space(item, side ? 10 : 3);
     boolean compact = !side && getResources().getConfiguration().screenWidthDp < 640;
-    TextView label = text(compact ? SHORT_NAV[n] : NAV[n], side ? 15 : 12, page == n);
+    TextView label = text(compact ? SHORT_NAV[n] : NAV[n], side ? 15 : 11, selected);
     label.setTextColor(col);
-    if (!side) label.setGravity(Gravity.CENTER);
+    if (!side) {label.setGravity(Gravity.CENTER);label.setSingleLine(true);}
+    if(side)label.setMaxLines(1);
     item.addView(label);
     if (side) {
-      owner.addView(item, lp(-1, 46));
-      if (page == n) item.post(() -> item.requestRectangleOnScreen(
+      owner.addView(item, lp(-1, 44));
+      if (selected) item.post(() -> item.requestRectangleOnScreen(
           new android.graphics.Rect(0, 0, item.getWidth(), item.getHeight()), true));
     } else owner.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1));
   }
@@ -339,11 +370,11 @@ public final class Main extends DashboardUi {
     liveTitle = text(drawnActive ? "正在执行" : "本次执行", 13, true);
     note.addView(liveTitle);
     space(note, 3);
-    liveLine = secondary(page == GROW ? GrowthProject.summary(p) : page == EVENT ? EventProject.summary(this) : page == TRIAL ? TrialSchedule.summary(p) : page == RESEARCH ? (weeklyTab==1?"金银纪行 · 一轮":WeeklyProject.summary(this)) : "自动签到 + " + enabledCount() + " 项任务", 12);
+    liveLine = secondary(page == TRADE ? TradeProject.summary(this) : page == GROW ? GrowthProject.summary(p) : page == EVENT ? EventProject.summary(this) : page == TRIAL ? TrialSchedule.summary(p) : page == RESEARCH ? (weeklyTab==1?"金银纪行 · 一轮":WeeklyProject.summary(this)) : "自动签到 + " + enabledCount() + " 项任务", 12);
     note.addView(liveLine);
     stretch(foot, note);
     boolean running = active();
-    String label = running ? "停止执行" : page == GROW ? "开始培养" : page == EVENT ? "开始活动" : page == TRIAL ? "开始试炼" : page == RESEARCH ? (weeklyTab==1?"开始研学":"开始周常") : val("phone").isEmpty() ? "填写手机号" : "开始执行";
+    String label = running ? "停止执行" : page==TRADE ? (tradeTab==1?"领取签到":"开始兑换") : page == GROW ? (GrowthProject.mode(p)==GrowthProject.FAVOR?"开始突破":"开始培养") : page == EVENT ? "开始活动" : page == TRIAL ? "开始试炼" : page == RESEARCH ? (weeklyTab==1?"开始研学":"开始周常") : val("phone").isEmpty() ? "填写手机号" : "开始执行";
     foot.addView(
         action(
             label,
@@ -353,7 +384,8 @@ public final class Main extends DashboardUi {
               if (active()) {
                 DailyService.live.stopWork();
                 toast("已请求停止");
-              } else if (page == GROW) GrowthProject.start(this);
+              } else if(page==TRADE) TradeProject.start(this);
+              else if (page == GROW) GrowthProject.start(this);
               else if (page >= RESEARCH) startRun(false, false);
               else if (val("phone").isEmpty()) phoneDialog(index);
               else start();
@@ -370,26 +402,34 @@ public final class Main extends DashboardUi {
     space(content, 10);
     String result = GameData.prefs(store).getString("eventReport", "");
     String stored = GameData.prefs(store).getString("eventDetails", "");
-    // The latest global report may have been made under another profile.
-    if (stored.startsWith(EventBoard.EVENT+" · "+EventBoard.MAP)) {
-      boolean boardResult = result.contains(EventBoard.MAP+" · ") && !result.contains("检查中止");
-      stored = "";
-      if (boardResult) result = "";
+    // Never reuse a different account's clear marks, including older summary-prefixed reports.
+    EventHistory history = null;
+    boolean boardResult = result.contains(EventBoard.MAP+" · ") && !result.contains("检查中止");
+    boolean boardStored = EventReport.isBoard(stored);
+    if (boardStored) stored = "";
+    if (boardResult) result = "";
+    if (boardStored || stored.isEmpty()) {
       try {
         EventHistory current = new EventHistory(store,p,game.editions.get(EventBoard.EVENT));
-        stored = current.details();
-        if (boardResult) result = current.summary();
+        String counts = current.counts();
+        if (!counts.isEmpty()) {
+          history = current;
+          if (!result.contains("检查中止") && !result.contains("未更新") && !result.contains("已撤回")) {
+            String stamp = current.board.optString("scannedAt");
+            result = stamp.isEmpty() ? counts : stamp + " · " + counts;
+          }
+        }
       } catch (JSONException ignored) { result = "活动记录读取失败，请重新检查活动更新"; }
     }
+    final EventHistory report = history;
     boolean canUndo = GameData.prefs(store).contains(EventUpdate.UNDO);
     final String drops = stored;
     LinearLayout event = card(content);
     LinearLayout header = row(event);
     pad(header,14,10);
-    header.addView(icon(R.drawable.ui_queue,green),lp(23,23));
-    space(header,12);
+
     LinearLayout summary=column();
-    boolean mapped = !drops.isEmpty() && drops.startsWith(EventBoard.EVENT+" · "+EventBoard.MAP);
+    boolean mapped = report != null;
     summary.addView(text(mapped?EventBoard.MAP:"活动关卡",16,true));
     String[] status = result.split(" · ",2);
     boolean timed = status.length==2 && status[0].matches("[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}");
@@ -409,18 +449,17 @@ public final class Main extends DashboardUi {
       line.setPadding(dp(15),0,dp(15),dp(12));
       event.addView(line);
     }
-    if(!drops.isEmpty()||canUndo){
+    if(mapped||!drops.isEmpty()||canUndo){
       divider(event);
       LinearLayout links=row(event);
       pad(links,5,1);
-      if(!drops.isEmpty()){
+      if(mapped||!drops.isEmpty()){
         TextView detailsLink=text("关卡与掉落",14,true);
         detailsLink.setTextColor(green);
         pad(detailsLink,10,0);
         detailsLink.setMinimumHeight(dp(44));
         detailsLink.setContentDescription("查看主活动关卡和掉落");
-        touchable(detailsLink,0,8,false,()->new AlertDialog.Builder(this)
-            .setTitle("活动战斗关卡和掉落").setMessage(drops).setPositiveButton("关闭",null).show());
+        touchable(detailsLink,0,8,false,()->EventReport.open(this,report,drops));
         links.addView(detailsLink);
       }
       stretch(links,new Space(this));
@@ -581,6 +620,8 @@ public final class Main extends DashboardUi {
       case "collect":
         return "领取已完成的征集结果";
       case "tea":
+        if(character()!=null&&teaName().isEmpty()&&GameData.hasAnswers(character()))
+          return val("char")+" · 自动识别适配茶叶 · "+teaPortions();
         if (character() == null || !GameData.offers(character(), teaName()))
           return val("char") + " · 请核对适配茶叶";
         if (!GameData.hasAnswers(GameData.answers(character(), teaName())))
@@ -670,7 +711,7 @@ public final class Main extends DashboardUi {
                 names.add(people.optJSONObject(i).optString("name"));
               List<String> labels=new ArrayList<>();
               for(String n:names)labels.add(n+" · "+WeeklyProject.favorText(store.favor(p,n)));
-              selectPerson(
+              selectFavor(
                   "邀约器者",
                   labels,names,
                   i -> {
@@ -683,12 +724,12 @@ public final class Main extends DashboardUi {
         option(
             card,
             "适配茶叶",
-            teaName().isEmpty() ? "待补充" : teaName(),
+            teaName().isEmpty() ? "从茶室自动识别" : teaName(),
             () -> {
               List<String> teas = new ArrayList<>();
               JSONArray a = character() == null ? null : character().optJSONArray("teas");
               if (a == null || a.length() == 0) {
-                toast("该器者的茶叶资料待补充");
+                toast("开始喝茶时会按头像查找，也可在资料工具识别适配茶叶");
                 return;
               }
               for (int i = 0; i < a.length(); i++) teas.add(a.optString(i));
@@ -960,16 +1001,6 @@ public final class Main extends DashboardUi {
       if (result == RESULT_OK && data != null && data.getData() != null) applyPack(data.getData());
       return;
     }
-    if (request == 142) {
-      if (result == RESULT_OK && data != null) {
-        startForegroundService(
-            new Intent(this, FastCapture.class)
-                .putExtra("game", val("pkg"))
-                .putExtra("grant", data));
-        handler.postDelayed(this::redraw, 500);
-      }
-      return;
-    }
     if (request == 121) {
       changed();
       if (result == RESULT_OK
@@ -1067,6 +1098,7 @@ public final class Main extends DashboardUi {
 
   void library() {
     WeeklyProject.favorTools(this);
+    TradeProject.library(this);
     heading(content, "当前账号的材料");
     LinearLayout stock=card(content);
     option(stock,"识别材料库存",stockHint(),()->{
@@ -1082,12 +1114,18 @@ public final class Main extends DashboardUi {
     LinearLayout archive=card(content);
     option(archive,"识别器者和衣装","从顿舍入驻页和衣装预览读取小人图",()->startSpecial("dress"));
     divider(archive);
+    option(archive,"识别适配茶叶","按头像读取茶室名单，不消耗茶叶或体力",()->startSpecial("teaScan"));
+    divider(archive);
     option(archive,"检查新增焕彰","从器者列表更新可焕彰名单",()->startSpecial("awaken"));
     divider(archive);
     option(archive,"填写品茗选项","选择器者，保留已识别图片",()->{
       List<String> names=new ArrayList<>();
       for(int i=0;i<people.length();i++)names.add(people.optJSONObject(i).optString("name"));
-      selectPerson("品茗选项",names,names,i->roleForm(false,true,names.get(i)));
+      selectPerson("品茗选项",names,names,i->{
+        Bundle state=new Bundle();
+        state.putString("name",names.get(i));state.putBoolean("edit",true);
+        state.putBoolean("answersOnly",true);showRoleForm(state);
+      });
     });
     heading(content,"活动与公开资料");
     LinearLayout dataCard = card(content);
@@ -1139,22 +1177,6 @@ public final class Main extends DashboardUi {
         this::showGameData);
     divider(imports);
     option(imports, "导入资料包", "更新限时活动、掉落和品茗选项", this::pickPack);
-    heading(content,"实用工具");
-    LinearLayout config=card(content);
-    option(
-        config,
-        "抓猫高速取帧",
-        FastCapture.live == null ? "开启后在系统窗口选择游戏" : "已开启 · 点此结束共享",
-        () -> {
-          if (FastCapture.live != null) {
-            stopService(new Intent(this, FastCapture.class));
-            handler.postDelayed(this::redraw, 250);
-          } else {
-            android.media.projection.MediaProjectionManager m =
-                getSystemService(android.media.projection.MediaProjectionManager.class);
-            startActivityForResult(m.createScreenCaptureIntent(), 142);
-          }
-        });
   }
 
   void accountsPage() {
@@ -1361,7 +1383,7 @@ public final class Main extends DashboardUi {
       blank.addView(secondary("开始执行后，这里会显示手机号核对、签到和每项任务的结果。", 14));
       return;
     }
-    content.addView(secondary("最近执行的记录", 14));
+    heading(content,"最近执行的记录");
     space(content, 10);
     LinearLayout list = card(content);
     for (String s : records.split("\n")) {
@@ -1389,6 +1411,15 @@ public final class Main extends DashboardUi {
   }
 
   void selectPerson(String title,List<String> labels,List<String> names,Map<String,String> ranks,java.util.function.IntConsumer pick) {
+    selectPerson(title,labels,names,ranks,null,pick);
+  }
+
+  void selectFavor(String title,List<String> labels,List<String> names,java.util.function.IntConsumer pick){
+    selectPerson(title,labels,names,null,new FavorSort(store,p,names),pick);
+  }
+
+  private void selectPerson(String title,List<String> labels,List<String> names,Map<String,String> ranks,
+      FavorSort favor,java.util.function.IntConsumer pick) {
     Map<String,String> jobs=names==null?null:Professions.index(people);
     String[] filter={Professions.ALL,Professions.ALL};
     LinearLayout box = new LinearLayout(this);
@@ -1406,26 +1437,31 @@ public final class Main extends DashboardUi {
             -1,
             dp(
                 Math.max(
-                    98, Math.min(360, getResources().getConfiguration().screenHeightDp - (names==null?235:ranks==null?277:315))))));
+                    98, Math.min(360, getResources().getConfiguration().screenHeightDp - (names==null?235:ranks==null&&favor==null?277:315))))));
     List<Integer> ids = new ArrayList<>();
     ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
     list.setAdapter(adapter);
     Runnable refresh =
         () -> {
           ids.clear();
+          adapter.setNotifyOnChange(false);
           adapter.clear();
           String k = search.getText().toString().trim();
           for (int i = 0; i < labels.size(); i++)
             if (labels.get(i).contains(k) && (names==null || names.get(i).isEmpty()
                 || Professions.matches(jobs,names.get(i),filter[0]) && (ranks==null||Professions.matches(ranks,names.get(i),filter[1])))) {
               ids.add(i);
-              String who=names==null?"":names.get(i);
-              adapter.add(who.isEmpty()?labels.get(i):labels.get(i)+"　· "+(ranks==null?"":ranks.getOrDefault(who,Professions.UNKNOWN)+" · ")+jobs.getOrDefault(who,Professions.UNKNOWN));
             }
+          if(favor!=null)ids.sort((a,b)->favor.compare(names.get(a),names.get(b)));
+          for(int i:ids){
+            String who=names==null?"":names.get(i);
+            adapter.add(who.isEmpty()?labels.get(i):labels.get(i)+"　· "+(ranks==null?"":ranks.getOrDefault(who,Professions.UNKNOWN)+" · ")+jobs.getOrDefault(who,Professions.UNKNOWN));
+          }
           adapter.notifyDataSetChanged();
         };
     if(names!=null){
       box.addView(Professions.tabs(this,false,job->{filter[0]=job;refresh.run();list.setSelection(0);}),0);
+      if(favor!=null)box.addView(favor.bar(this,false,()->{refresh.run();list.setSelection(0);}),1);
       if(ranks!=null)box.addView(Professions.tabs(this,false,"品级",Professions.RANKS,
         rank->{filter[1]=rank;refresh.run();list.setSelection(0);}),0);
       TextView empty=secondary("没有匹配的器者",14);
@@ -1570,8 +1606,9 @@ public final class Main extends DashboardUi {
     boolean favor=mode.equals("favor");
     String extra=page==GROW&&mode.isEmpty()&&!eventOnly?"growth":mode;
     boolean growing=extra.equals("growth")||extra.equals("preview");
-    boolean discover=extra.equals("dress")||extra.equals("awaken");
-    if((growing||discover)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
+    boolean discover=extra.equals("dress")||extra.equals("awaken")||extra.equals("teaScan");
+    boolean trade=extra.equals("marketRead")||extra.equals("marketBuy")||extra.equals("journey");
+    if((growing||discover||trade)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
     if(growing)try{
       String issue=GrowthProject.invalid(p,store.asset("growth.json"));
       if(issue!=null){toast(issue);return;}
@@ -1589,6 +1626,8 @@ public final class Main extends DashboardUi {
     if (!serviceReady()) return;
     try {
       JSONObject run = new JSONObject(p.toString());
+      run.put("tradeAction",trade?extra:"");
+      if(mode.equals("marketBuy"))run.put("approvedTrade",tradeDraft==null?"":tradeDraft.toString());
       run.put("growthAction",growing||discover?extra:"");
       run.put("weeklyOnly",weekly);
       run.put("weeklyScan",mode.equals("scan"));

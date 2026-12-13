@@ -58,6 +58,11 @@ final class EventHistory {
   }
 
   String summary()throws JSONException{
+    String counts = counts();
+    return counts.isEmpty() ? "" : (board.optString("scannedAt")+" "+counts).trim();
+  }
+
+  String counts()throws JSONException{
     JSONArray rows=board.optJSONArray("rows");
     if(rows==null||rows.length()==0)return "";
     int cleared=0,quick=0;
@@ -66,7 +71,7 @@ final class EventHistory {
       if(passed(item.getString("name")))cleared++;
       if(item.optBoolean("repeatable"))quick++;
     }
-    return board.optString("scannedAt")+" 已检查 "+rows.length()
+    return "已检查 "+rows.length()
         +" 关 · 已通过 "+cleared+" 关 · 可速通 "+quick+" 关";
   }
 

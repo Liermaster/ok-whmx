@@ -37,6 +37,7 @@ final class RoleForm {
     portrait=state.getParcelable("portrait"); sprite=state.getParcelable("sprite"); crop=state.getParcelable("crop");
   }
   void show() {
+    boolean answersOnly=editing&&!skin&&state.getBoolean("answersOnly");
     String who=state.getString("name","");
     TreeSet<String> leaves=new TreeSet<>();
     JSONObject person=null;
@@ -47,7 +48,7 @@ final class RoleForm {
       JSONArray ts=p.optJSONArray("teas");
       for(int j=0;ts!=null && j<ts.length();j++) leaves.add(ts.optString(j));
     }
-    teas.add("稍后选择");teas.addAll(leaves);
+    teas.add("自动匹配");teas.addAll(leaves);
     if(skin){
       box.addView(a.text("所属角色",15,true));
       owner=roles.contains(who)?who:roles.isEmpty()?"":roles.get(0);
@@ -70,6 +71,11 @@ final class RoleForm {
       try {note=Discovery.layer(a.store,"teaNotes").optJSONObject(who);}catch(JSONException e){a.toast("读取品茗资料失败");}
       box.addView(a.text("适配茶叶",15,true));
       tea=spinner(teas,state.getString("tea",note==null?"":note.optString("leaf")));
+      if(answersOnly){
+        for(int i=0;i<box.getChildCount();i++)box.getChildAt(i).setVisibility(View.GONE);
+        String matches=person==null?"":GameData.join(person.optJSONArray("teas"),"、");
+        box.addView(a.secondary(matches.isEmpty()?"适配茶叶将在喝茶时自动识别":"适配茶叶　"+matches,14));
+      }
       JSONObject saved=note!=null ? note : editing ? person : null;
       box.addView(a.text("相知话题",15,true));
       LinearLayout ts=a.column();box.addView(ts);
@@ -87,11 +93,11 @@ final class RoleForm {
       for(int i=0;i<q.size();i++) addPair(qs,q.get(i),ans.get(i));
       if(questions.isEmpty())addPair(qs,"","");
       button(box,"添加下一组对话",()->addPair(qs,"",""));
-      if(note!=null){localPreview(portraitPreview,note.optJSONObject("portrait"));localPreview(spritePreview,note.optJSONObject("sprite"));}
+      if(note!=null&&!answersOnly){localPreview(portraitPreview,note.optJSONObject("portrait"));localPreview(spritePreview,note.optJSONObject("sprite"));}
     }
     if(portrait!=null) loadPreview(portraitPreview,portrait,null);
     if(sprite!=null) loadPreview(spritePreview,sprite,crop);
-    dialog=new AlertDialog.Builder(a).setTitle(skin?"导入新皮肤":editing?"编辑角色资料":"导入新角色")
+    dialog=new AlertDialog.Builder(a).setTitle(answersOnly?who+" · 品茗选项":skin?"导入新皮肤":editing?"编辑角色资料":"导入新角色")
         .setView(a.scrolling(box)).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
     dialog.setOnDismissListener(d->{if(a.roleForm==this)a.roleForm=null;});
     dialog.show(); dialog.getButton(-1).setOnClickListener(v->save());
@@ -168,7 +174,10 @@ final class RoleForm {
       }
       JSONObject note=skin?null:TeaNote.create(who,String.join("\n",strings(topics)),String.join("\n",pairs),
           tea.getSelectedItemPosition()==0?"":String.valueOf(tea.getSelectedItem()));
-      if(note!=null)note.put("profession",String.valueOf(profession.getSelectedItem()));
+      if(note!=null&&state.getBoolean("answersOnly")){
+        JSONObject old=Discovery.layer(a.store,"teaNotes").optJSONObject(who);
+        if(old!=null&&old.has("profession"))note.put("profession",old.optString("profession"));
+      }else if(note!=null)note.put("profession",String.valueOf(profession.getSelectedItem()));
       saving=true;dialog.setCancelable(false);dialog.getButton(-1).setEnabled(false);dialog.getButton(-2).setEnabled(false);
       Uri selectedPortrait=portrait, selectedSprite=sprite;
       RectF selectedCrop=crop==null?null:new RectF(crop);

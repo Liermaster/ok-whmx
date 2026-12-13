@@ -16,15 +16,16 @@ public final class StagePicker extends DashboardUi {
   StageCatalog catalog;
   GameData data;
   int savedStage, current, filter, firstRow, offset;
-  boolean byMaterial, showDetail, wide;
+  boolean byMaterial, showDetail, wide, compactBar;
   String needle = "", material = null;
   LinearLayout shell, master, detail, empty;
-  EditText query;
   ListView list;
   TextView resultCount;
   final ArrayList<Object> rows = new ArrayList<>();
   List<StageCatalog.Stage> matches = Collections.emptyList();
   View[] filters = new View[3];
+  final StageCatalog.Filter extra = new StageCatalog.Filter();
+  LinearLayout facets;
   Rows adapter;
   final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
   final Runnable refreshSchedule = this::refreshSchedule;
@@ -83,6 +84,10 @@ public final class StagePicker extends DashboardUi {
       int restored = data.index(state.getString(GameData.KEY));
       if (restored >= 0) current = restored;
       filter = state.getInt("filter");
+      extra.category = state.getString("category", "");
+      extra.kind = state.getString("kind", "");
+      extra.cost = state.getString("cost", "");
+      extra.path = state.getString("path", "");
       byMaterial = state.getBoolean("mode");
       showDetail = state.getBoolean("detail");
       needle = state.getString("query", "");
@@ -114,6 +119,10 @@ public final class StagePicker extends DashboardUi {
     rememberScroll();
     b.putString(GameData.KEY, GameData.key(data.stages.optJSONArray(current)));
     b.putInt("filter", filter);
+    b.putString("category", extra.category);
+    b.putString("kind", extra.kind);
+    b.putString("cost", extra.cost);
+    b.putString("path", extra.path);
     b.putBoolean("mode", byMaterial);
     b.putBoolean("detail", showDetail);
     b.putString("query", needle);
@@ -153,7 +162,9 @@ public final class StagePicker extends DashboardUi {
   }
 
   void layout() {
-    wide = getResources().getConfiguration().screenWidthDp >= 730;
+    int width = getResources().getConfiguration().screenWidthDp;
+    wide = width >= 730;
+    compactBar = getResources().getConfiguration().screenHeightDp < 460 && width >= 510;
     shell = column();
     shell.setFocusableInTouchMode(true);
     shell.setBackgroundColor(canvas);
@@ -188,13 +199,16 @@ public final class StagePicker extends DashboardUi {
     top.addView(back, lp(44, 44));
     space(top, 6);
     stretch(top, text(compactDetail ? "关卡详情" : "选择刷取目标", 22, true));
+    if (compactBar && !compactDetail && material == null) {
+      LinearLayout tabs = modes();
+      top.addView(tabs, lp(224, -2));
+    }
     divider(shell);
     LinearLayout panes = new LinearLayout(this);
     shell.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
     list = null;
     master = null;
     detail = null;
-    query = null;
     if (!compactDetail) {
       master = column();
       panes.addView(master, new LinearLayout.LayoutParams(0, -1, 1));
@@ -216,68 +230,40 @@ public final class StagePicker extends DashboardUi {
     } else showStage();
   }
 
+  LinearLayout modes() {
+    LinearLayout tabs = new LinearLayout(this);
+    tabs.setBackground(shape(0xffeaf0ed, 11, false));
+    pad(tabs, 3, 3);
+    modeButton(tabs, false, "找关卡");
+    modeButton(tabs, true, "找材料");
+    return tabs;
+  }
+
   void controls() {
     LinearLayout panel = column();
-    pad(panel, 16, 9);
+    pad(panel, 12, 7);
     panel.setBackgroundColor(white);
     master.addView(panel);
+    boolean oneLine = compactBar && !split() && material == null
+        && getResources().getConfiguration().screenWidthDp >= 560;
+    LinearLayout toolbar = oneLine ? row(panel) : panel;
     if (material == null) {
-      LinearLayout tabs = row(panel);
-      tabs.setBackground(shape(0xffeaf0ed, 11, false));
-      pad(tabs, 3, 3);
-      modeButton(tabs, false, "找关卡");
-      modeButton(tabs, true, "找材料");
-      space(panel, 8);
-      LinearLayout search = row(panel);
-      search.setBackground(shape(0xfff7f9f7, 10, true));
-      pad(search, 10, 0);
-      ImageView mag = icon(R.drawable.ui_search, muted);
-      search.addView(mag, lp(19, 19));
-      space(search, 6);
-      query = new EditText(this);
-      query.setBackgroundColor(0);
-      query.setSingleLine();
-      query.setTextSize(16);
-      query.setTextColor(ink);
-      query.setHintTextColor(0xff596c65);
-      pad(query, 1, 0);
-      query.setHint(byMaterial ? "搜索材料名称" : "搜索关卡、章节或材料");
-      query.setContentDescription("搜索框");
-      query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-      query.setText(needle);
-      query.setSelection(needle.length());
-      query.setMinimumHeight(dp(42));
-      stretch(search, query);
-      TextView clear = text("清除", 13, true);
-      clear.setTextColor(green);
-      pad(clear, 6, 6);
-      clear.setContentDescription("清除搜索");
-      clear.setVisibility(needle.isEmpty() ? View.GONE : View.VISIBLE);
-      touchable(clear, 0, 6, false, () -> query.setText(""));
-      search.addView(clear);
-      query.addTextChangedListener(
-          new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int c, int f) {}
-
-            public void afterTextChanged(Editable e) {}
-
-            public void onTextChanged(CharSequence s, int a, int before, int count) {
-              needle = s.toString();
-              clear.setVisibility(needle.isEmpty() ? View.GONE : View.VISIBLE);
-              firstRow = offset = 0;
-              refresh(true);
-            }
-          });
-      query.setOnEditorActionListener(
-          (v, id, e) -> {
-            if (id == EditorInfo.IME_ACTION_SEARCH) {
-              keyboardOff();
-              return true;
-            }
-            return false;
+      if (!compactBar) {
+        panel.addView(modes(), lp(-1, -2));
+        space(panel, 8);
+      }
+      LinearLayout input = column();
+      if (oneLine) stretch(toolbar, input);
+      else panel.addView(input);
+      PickerUi.search(this, input, byMaterial ? "搜索材料名称" : "搜索关卡、章节或材料", needle,
+          value -> {
+            needle = value;
+            firstRow = offset = 0;
+            refresh(true);
           });
     } else {
       LinearLayout heading = row(panel);
+      picture(heading,material,35);
       stretch(heading, text(new StageCatalog.Drop(material, 0).label, 21, true));
       heading.addView(
           action(
@@ -292,17 +278,24 @@ public final class StagePicker extends DashboardUi {
                 layout();
               }));
     }
-    space(panel, 5);
-    LinearLayout strip = row(panel);
+    space(toolbar, oneLine ? 8 : 2);
+    LinearLayout strip = new LinearLayout(this);
+    strip.setGravity(Gravity.CENTER_VERTICAL);
+    toolbar.addView(strip, lp(oneLine ? -2 : -1, -2));
     for (int i = 0; i < SCOPES.length; i++) {
       TextView tab = text(SCOPES[i], 14, true);
       tab.setGravity(Gravity.CENTER);
       tab.setMinimumHeight(dp(38));
-      pad(tab, 12, 0);
+      pad(tab, 9, 0);
       strip.addView(tab);
       space(strip, 5);
       filters[i] = tab;
     }
+    if (!oneLine) stretch(strip, new Space(this));
+    strip.addView(PickerUi.link(this, "重置", this::reset));
+    if (oneLine) space(panel, 4);
+    facets = row(panel);
+    showFilters();
     divider(master);
     LinearLayout caption = row(master);
     pad(caption, 17, 8);
@@ -343,20 +336,52 @@ public final class StagePicker extends DashboardUi {
     pad(empty, 20, 20);
     empty.addView(text("没有匹配结果", 18, true));
     space(empty, 12);
-    empty.addView(
-        action(
-            "重置筛选",
-            0,
-            false,
-            () -> {
-              filter = 0;
-              needle = "";
-              material = null;
-              firstRow = offset = 0;
-              layout();
-            }),
-        lp(-2, 44));
+    empty.addView(action("重置筛选", 0, false, this::reset), lp(-2, 44));
     master.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
+  }
+
+  void reset() {
+    keyboardOff();
+    filter = firstRow = offset = 0;
+    extra.clear();
+    needle = "";
+    material = null;
+    showDetail = false;
+    layout();
+  }
+
+  void applyFilters() {
+    firstRow = offset = 0;
+    showFilters();
+    refresh(true);
+  }
+
+  void showFilters() {
+    facets.removeAllViews();
+    Map<String,String> paths = new LinkedHashMap<>(), costs = new LinkedHashMap<>(),
+        kinds = new LinkedHashMap<>(), categories = new LinkedHashMap<>();
+    Set<Integer> prices = new TreeSet<>();
+    for (StageCatalog.Stage s : catalog.stages) {
+      if (!s.inScope(filter)) continue;
+      paths.put(s.path, s.section());
+      prices.add(s.cost);
+      for (StageCatalog.Drop d : s.drops) {
+        String kind = StageCatalog.SHORT[d.kind];
+        kinds.put(kind, kind);
+        categories.put(d.category(), d.category());
+      }
+    }
+    for (int price : prices) costs.put(String.valueOf(price), String.valueOf(price));
+    if (!paths.containsKey(extra.path)) extra.path = "";
+    if (!costs.containsKey(extra.cost)) extra.cost = "";
+    if (!kinds.containsKey(extra.kind)) extra.kind = "";
+    if (!categories.containsKey(extra.category)) extra.category = "";
+    PickerUi.facet(this, facets, "章节", extra.path, paths, value -> { extra.path = value; applyFilters(); });
+    PickerUi.facet(this, facets, "活力", extra.cost, costs, value -> { extra.cost = value; applyFilters(); });
+    PickerUi.facet(this, facets, "掉落", extra.kind, kinds, value -> { extra.kind = value; applyFilters(); });
+    if (material == null)
+      PickerUi.facet(this, facets, "材料分类", extra.category, categories,
+          value -> { extra.category = value; applyFilters(); });
   }
 
   void modeButton(LinearLayout tabs, boolean mode, String title) {
@@ -400,18 +425,19 @@ public final class StagePicker extends DashboardUi {
           false,
           () -> {
             filter = choice;
+            showFilters();
             firstRow = offset = 0;
             refresh(true);
           });
     }
     rows.clear();
     if (byMaterial && material == null) {
-      List<StageCatalog.Material> m = catalog.materials(filter, needle);
+      List<StageCatalog.Material> m = catalog.materials(filter, needle, extra);
       rows.addAll(m);
       matches = Collections.emptyList();
       resultCount.setText(m.size() + " 种材料");
     } else {
-      matches = catalog.find(filter, needle, material);
+      matches = catalog.find(filter, needle, material, extra);
       String previous = "";
       boolean found = false;
       for (StageCatalog.Stage s : matches) {
@@ -450,7 +476,12 @@ public final class StagePicker extends DashboardUi {
 
   void showStage() {
     detail.removeAllViews();
-    if (split() && matches.isEmpty()) return;
+    if (split() && matches.isEmpty()) {
+      TextView hint = secondary("调整筛选条件后，在这里查看关卡详情", 15);
+      hint.setGravity(Gravity.CENTER);
+      detail.addView(hint, lp(-1,-1));
+      return;
+    }
     StageCatalog.Stage s = catalog.stages.get(current);
     LinearLayout panel = column();
     pad(panel, wide ? 20 : 16, 14);
@@ -530,6 +561,7 @@ public final class StagePicker extends DashboardUi {
       LinearLayout line = row(tile);
       if (value instanceof StageCatalog.Material) {
         StageCatalog.Material m = (StageCatalog.Material) value;
+        picture(line,m.item.name,37);
         stretch(line, text(m.item.label, 18, true));
         line.addView(secondary(m.count + " 个关卡", 14));
         space(line, 6);
@@ -544,11 +576,12 @@ public final class StagePicker extends DashboardUi {
         line.addView(secondary(s.cost + " 活力", 14));
         space(tile, 5);
         if (material == null) {
-          String summary = s.preview(StageCatalog.key(needle));
+          String summary = s.preview(StageCatalog.key(needle), extra);
           if (s.id == savedStage) summary = "当前设置  ·  " + summary;
           tile.addView(secondary(summary, 14));
         } else {
           for (StageCatalog.Drop d : s.with(material)) {
+            if (!extra.accepts(d)) continue;
             TextView qty = text(StageCatalog.SHORT[d.kind] + "   " + d.quantity(), 15, true);
             qty.setTextColor(StageDrops.ACCENT[d.kind]);
             tile.addView(qty);

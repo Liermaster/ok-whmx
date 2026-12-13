@@ -54,30 +54,43 @@ final class WeeklyActions {
   boolean guest(String name)throws Exception{
     return exact(name,336,622,85,17)!=null;
   }
-  void actor(String name)throws Exception{
+  void actor(String name)throws Exception{actor(name,null);}
+  void actor(String name,FavorBook favor)throws Exception{
+    actor(Collections.singleton(name),favor);
+  }
+  String actor(Set<String> wanted,FavorBook favor)throws Exception{
+    Map<String,String> names=new LinkedHashMap<>();
+    for(String n:wanted)names.put(RoleLabel.key(n),n);
+    String targets=String.join("、",wanted);
     for(int direction=0;direction<2;direction++){
       String last="";
       for(int page=0;page<45;page++){
-        require(title("器者列表")&&text("稀有度"),"未确认器者列表");
+        if(favor!=null){
+          if(!favor.roster()||new FavorOrder(this).dialog())throw new FavorBook.Unconfirmed("未确认器者列表");
+        }else require(title("器者列表")&&text("稀有度"),"未确认器者列表");
         StringBuilder s=new StringBuilder();
         for(Ocr.Word w:r.v.words(Runner.ALL)){
           int x=w.box.centerX(),y=w.box.centerY();
           if(x<46||x>1235||Math.min(Math.abs(y-342),Math.abs(y-655))>20)continue;
           s.append(w.text);
-          if(RoleLabel.key(name).equals(RoleLabel.key(w.text))){
+          String name=names.get(RoleLabel.key(w.text));
+          if(name==null&&favor!=null&&!favor.names.containsKey(RoleLabel.key(w.text))
+              &&x>=67&&x<=1212)name=names.get(RoleLabel.at(r.v,x,y,137,29));
+          if(name!=null){
             click(x,y-95,1250);
-            require(title("器者")&&guest(name),"未确认器者 "+name);
-            return;
+            if(favor!=null)favor.requireDetail(name);
+            else require(title("器者")&&guest(name),"未确认器者 "+name);
+            return name;
           }
         }
         if(!last.isEmpty()&&last.equals(s.toString()))break;
         last=s.toString();
-        r.progress("查找 "+name+" · 第 "+(page+1)+" 屏");
+        r.progress("查找 "+(wanted.size()>1?"剩余 "+wanted.size()+" 位器者":targets)+" · 第 "+(page+1)+" 屏");
         r.drag(direction==0?1090:295,437,direction==0?295:1090,437,570);
         r.sleep(860);r.shot();
       }
     }
-    throw new Exception("未找到器者 "+name);
+    throw new Exception("未找到器者 "+targets);
   }
 
   int books()throws Exception{
@@ -143,24 +156,31 @@ final class WeeklyActions {
   boolean sharePage()throws Exception{
     return title("感应")&&exact("同享",1107,639,50,24)!=null;
   }
+  FavorBook.Progress giftResult;
   int gift(String name,int need)throws Exception{
+    giftResult=null;
     actor(name);
+    if(FavorBook.badge(this)==10){
+      r.sleep(240);r.shot();
+      require(FavorBook.detailPage(this)&&guest(name),"同享前器者已变化");
+      if(FavorBook.badge(this)==10)return 0;
+    }
     click(54,197,1050);
     require(sharePage(),"未确认感应页");
     if(text("感应进度已达上限"))return 0;
-    int[] start=giftExp();
+    FavorBook.Progress start=FavorBook.progress(this);
     require(start!=null&&text("一键选择"),"未确认初始感应进度");
-    if(start[0]>=start[1])return 0;
+    if(start.capped())return 0;
     int x=0;
     for(int col:new int[]{1057,1159})
       if(teal(col-38,428,2,115)&&teal(col+38,428,2,115)){x=col;break;}
     if(x==0)return 0;
-    int count=0,previous=start[0],step=0;
-    while(count<need&&previous<start[1]){
+    int count=0,previous=start.current,step=0;
+    while(count<need&&previous<start.limit){
       click(x,429,415);
       require(sharePage(),"同享页面变化");
       int[] after=giftExp();
-      require(after!=null&&after[1]==start[1],"未读到感应变化");
+      require(after!=null&&after[1]==start.limit,"未读到感应变化");
       if(after[0]==previous&&text("感应进度已达上限"))break;
       if(count==0)step=after[0]-previous;
       require(step>0&&after[0]-previous==step&&text("全部清空"),"无法确认单件感应物资增量");
@@ -168,10 +188,11 @@ final class WeeklyActions {
     }
     if(count==0)return 0;
     r.sleep(320);r.shot();
-    int[] finalExp=giftExp();
-    require(sharePage()&&text("全部清空")&&finalExp!=null&&finalExp[0]==start[0]+count*step
-        &&finalExp[1]==start[1]&&teal(x+41,429,2,195),"未确认同享数量");
+    FavorBook.Progress end=FavorBook.progress(this);
+    require(sharePage()&&text("全部清空")&&end!=null&&end.level==start.level
+        &&end.current==start.current+count*step&&end.limit==start.limit&&teal(x+41,429,2,195),"未确认同享数量");
     submit(exact("同享",1107,639,50,24));
+    giftResult=end;
     return count;
   }
 }

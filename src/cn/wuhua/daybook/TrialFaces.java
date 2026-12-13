@@ -65,16 +65,21 @@ final class TrialFaces {
   }
 
   // Average patches to smooth scaling noise.
-  byte[] face(int x,int y) {
+  byte[] face(int x,int y) {return face(x,y,1f);}
+
+  // The same artwork appears in smaller squares in the sweep and battle reports.
+  byte[] face(int x,int y,float scale) {
+    int radius=scale<.8f?1:2,area=(2*radius+1)*(2*radius+1);
     byte[] out=new byte[363]; int n=0;
     for(int j=-30;j<=30;j+=6)for(int i=-30;i<=30;i+=6){
       if(i+j>=44 || i+j<=-48)continue;
       int red=0,g=0,b=0;
-      for(int y1=-2;y1<=2;y1++)for(int x1=-2;x1<=2;x1++){
-        int c=s.color(x+i+x1,y+j+y1);
+      int cx=x+Math.round(i*scale),cy=y+Math.round(j*scale);
+      for(int y1=-radius;y1<=radius;y1++)for(int x1=-radius;x1<=radius;x1++){
+        int c=s.color(cx+x1,cy+y1);
         red+=Color.red(c);g+=Color.green(c);b+=Color.blue(c);
       }
-      out[n++]=(byte)(red/25);out[n++]=(byte)(g/25);out[n++]=(byte)(b/25);
+      out[n++]=(byte)(red/area);out[n++]=(byte)(g/area);out[n++]=(byte)(b/area);
     }
     return Arrays.copyOf(out,n);
   }
@@ -92,10 +97,14 @@ final class TrialFaces {
   }
 
   String identify(int x,int y) {
-    int best=255,other=255;
-    String found=null;
     List<byte[]> probes=new ArrayList<>();
     for(int dy=-4;dy<=4;dy+=2)probes.add(face(x,y+dy));
+    return identify(probes);
+  }
+
+  String identify(List<byte[]> probes) {
+    int best=255,other=255;
+    String found=null;
     for(Map.Entry<String,List<byte[]>> e:samples.entrySet()){
       int score=255;
       for(byte[] a:e.getValue())for(byte[] b:probes)score=Math.min(score,distance(a,b));

@@ -9,8 +9,9 @@ final class EventCombat {
   final Runner r;
   final EventBoard board;
   final TrialScreen battle;
+  final BattleFavor gains;
   EventCombat(Runner runner)throws Exception{
-    r=runner;board=new EventBoard(new GameReader(r));battle=new TrialScreen(r);
+    r=runner;board=new EventBoard(new GameReader(r));battle=new TrialScreen(r);gains=new BattleFavor(r);
   }
   static List<String> order(JSONObject p)throws Exception{
     List<String> result=new ArrayList<>();
@@ -113,6 +114,7 @@ final class EventCombat {
       EventBoard.Prep p=choose(stage,team(r.p,t));
       r.progress(stage+" · 开始战斗");
       r.submit(p.start);
+      gains.submitted();
       fight(stage);
       history.remember(stage);
       history.save();
@@ -165,6 +167,10 @@ final class EventCombat {
   }
   void settle(String stage)throws Exception{
     r.progress(stage+" · 确认结算");
+    if(!Store.accountKey(r.p).isEmpty()){
+      r.sleep(1100);r.watch(); // Wait for the last portrait to finish sliding in.
+      if(won())gains.collect(EventSquad.read(r.p,EventBoard.tab(stage)));
+    }
     for(int i=0;i<12;i++){
       if(won() && i<4)r.touch(battle.pos(976,656));
       r.sleep(1400);board.snapshot();

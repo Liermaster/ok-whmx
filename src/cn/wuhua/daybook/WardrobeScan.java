@@ -83,7 +83,22 @@ final class WardrobeScan {
   boolean residentPage()throws Exception{
     return a.text("工作状态")&&a.text("稀有度")&&(a.text("心情值")||a.text("设施中器者"));
   }
-  void residents()throws Exception{
+  // Only inspect the guest missing from the local sprite library before a tea invitation.
+  void lookup(String target)throws Exception{
+    r.progress("顿舍 · 核对 "+target+" 的小人图");
+    try{
+      residents(target);
+      if(images==0){
+        book.open();a.actor(target,book);outfits(target);
+      }
+    }catch(Exception ex){
+      r.svc.check(r.token);
+      r.log("小人图 · "+target+" 未能从预览确认，改用邀请页姓名匹配");
+    }
+    r.home();
+  }
+  void residents()throws Exception{residents("");}
+  void residents(String target)throws Exception{
     r.home();r.company();r.shot();
     Point door=r.first(new Rect(347,344,747,644),"顿舍","颐舍");
     if(door==null&&r.companyOverview())door=r.v.anchored(514,543,640,360);
@@ -104,6 +119,7 @@ final class WardrobeScan {
         int x=w.box.centerX(),y=w.box.centerY();
         if(x<417||x>1225||Math.min(Math.abs(y-338),Math.abs(y-645))>15||!PublicUpdates.name(w.text.trim()))continue;
         String n=clean(w.text);sig.append(n);
+        if(!target.isEmpty()&&!target.equals(n))continue;
         if(!checked.add(n)||!residentPage()||a.exact(n,x,y,20,16)==null)continue;
         r.progress("入驻预览 · "+n);
         a.click(x,y-135,1030);
@@ -112,7 +128,9 @@ final class WardrobeScan {
         String skin=a.label(191,365,63,16);
         if(skin.contains("空闲")||skin.contains("工作")||skin.contains("休息")||!PublicUpdates.name(skin))skin="基础外观";
         save(n,skin,new Rect(43,129,337,341),true);
+        if(!target.isEmpty())break;
       }
+      if(!target.isEmpty()&&images>0)break;
       if(sig.length()==0||last.equals(sig.toString()))break;
       last=sig.toString();
       r.drag(1130,417,530,417,710);r.sleep(1140);r.shot();

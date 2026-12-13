@@ -5,9 +5,13 @@ final class CatPan {
   private static final int COLS = 148, ROWS = 10;
   private final int[] before = new int[COLS * ROWS], after = new int[COLS * ROWS];
   private boolean pending, moved;
-  private final boolean workshop;
+  private final boolean workshop,patrol;
   private int direction, stationary, advances, passes;
   CatPan(boolean workshop, int visit) {
+    this(workshop,visit,false);
+  }
+  CatPan(boolean workshop,int visit,boolean patrol) {
+    this.patrol=patrol;
     this.workshop = workshop;
     direction = workshop && visit % 2 == 0 ? -1 : 1;
   }
@@ -73,7 +77,16 @@ final class CatPan {
     if (checkingPeek) return "共振场域 · 换角度守候";
     return direction > 0 ? "向右搜" : "向左搜";
   }
-  boolean complete() { return passes >= 2; }
+  boolean complete() { return !patrol && passes >= 2; }
+  int circuit() {return 1+passes/2;}
+
+  // A failed drag gets another track promptly. Keep overlapping views on both
+  // directions of every pass, including when a cat stays hidden for over a minute.
+  int dwell() {
+    if(stationary>0)return 1;
+    if(checkingPeek)return 4;
+    return passes%2==0?6:8;
+  }
 
   String finishStep() {
     if (!pending) return "";
@@ -96,8 +109,9 @@ final class CatPan {
     }
     // Retry a missed drag on a different track before reversing at an apparent boundary.
     // A long animated panorama must also eventually be searched in the other direction.
-    if (stationary >= 2 || advances >= (workshop && passes == 0 ? 3 : 9)) {
+    if (stationary >= 2 || (!patrol && advances >= (workshop && passes == 0 ? 3 : 9))) {
       passes++;
+      if(patrol)peekTried=false;
       direction = -direction;
       stationary = 0;
       advances = 0;

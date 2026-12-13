@@ -8,15 +8,33 @@ import android.view.*;
 import android.widget.*;
 
 abstract class DashboardUi extends Activity {
-  static final int ink = 0xff172e30,
-      muted = 0xff516969,
-      green = 0xff176650,
+  static final int ink = 0xff163331,
+      muted = 0xff536b68,
+      green = 0xff10634f,
       brand = 0xff104d40,
       soft = 0xffe4f2eb,
-      canvas = 0xfff4f6f3,
+      canvas = 0xfff3f6f4,
       white = 0xffffffff,
-      line = 0xffd6dfda,
+      line = 0xffdce6e1,
       amber = 0xff8d5822;
+
+  private final ItemArt icons = new ItemArt(this);
+  boolean picture(LinearLayout parent,String name,int size) {
+    return icons.add(parent,name,size);
+  }
+
+  void tabs(LinearLayout parent,String[] names,int active,java.util.function.IntConsumer click){
+    LinearLayout bar=row(parent);bar.setBackground(shape(0xffe5ede9,13,false));pad(bar,4,4);
+    for(int i=0;i<names.length;i++){
+      int k=i;boolean selected=i==active;
+      TextView t=text(names[i],14,selected);t.setGravity(Gravity.CENTER);
+      t.setTextColor(selected?brand:muted);t.setSelected(selected);
+      touchable(t,selected?white:0,10,false,()->click.accept(k));
+      if(selected)t.setElevation(dp(1));
+      bar.addView(t,new LinearLayout.LayoutParams(0,dp(41),1));
+    }
+    space(parent,12);
+  }
 
   int dp(int v) {
     return Math.round(v * getResources().getDisplayMetrics().density);
@@ -62,6 +80,7 @@ abstract class DashboardUi extends Activity {
     t.setTextSize(size);
     t.setTextColor(ink);
     t.setIncludeFontPadding(false);
+    t.setLineSpacing(dp(2),1.04f);
     t.setGravity(Gravity.CENTER_VERTICAL);
     t.setTypeface(Typeface.create(strong ? "sans-serif-medium" : "sans-serif", 0));
     return t;
@@ -116,7 +135,8 @@ abstract class DashboardUi extends Activity {
 
   LinearLayout card(LinearLayout parent) {
     LinearLayout c = column();
-    c.setBackground(shape(white, 14, true));
+    c.setBackground(shape(white, 15, true));
+    c.setClipToOutline(true);
     parent.addView(c, lp(-1, -2));
     return c;
   }
@@ -137,7 +157,9 @@ abstract class DashboardUi extends Activity {
 
   void heading(LinearLayout parent, String label) {
     space(parent, 18);
-    parent.addView(text(label, 16, true));
+    LinearLayout title=row(parent);
+    View bar=new View(this);bar.setBackground(shape(green,2,false));title.addView(bar,lp(4,15));
+    space(title,8);stretch(title,text(label,16,true));
     space(parent, 9);
   }
 
@@ -158,7 +180,9 @@ abstract class DashboardUi extends Activity {
   void option(LinearLayout parent, String key, String value, Runnable click) {
     LinearLayout r = row(parent);
     pad(r, 14, 11);
-    r.setMinimumHeight(dp(58));
+    r.setMinimumHeight(dp(60));
+    if("盈级武器".equals(key))picture(r,value,44);
+    else picture(r,key,36);
     LinearLayout labels = column();
     labels.addView(text(key, 15, true));
     if (!value.isEmpty()) {

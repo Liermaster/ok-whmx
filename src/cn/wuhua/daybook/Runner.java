@@ -18,6 +18,7 @@ class Runner {
   ResearchViewport researchViewport;
   StockViewport stockViewport;
   final Store store;
+  final Set<String> gainedFavor = new LinkedHashSet<>();
   long nextRead;
   Set<String> eventReturnLabels;
   String task = "", stageTitle = "正在准备", endTitle = "执行完成", endDetail = "";
@@ -101,8 +102,20 @@ class Runner {
     }
   }
 
+  private boolean trackingCat;
+
+  // Keep the ordinary network, overlay, viewport and focus checks on every frame.
+  void catShot() throws Exception {
+    trackingCat = true;
+    try {
+      shot();
+    } finally {
+      trackingCat = false;
+    }
+  }
+
   Bitmap captureFrame() throws Exception {
-    return svc.screenshot(token);
+    return svc.screenshot(token, trackingCat);
   }
 
   void touch(Point pt) throws Exception {
@@ -461,6 +474,12 @@ class Runner {
           continue;
         }
       }
+      Point leaveRoster = FavorBook.returnButton(this);
+      if (leaveRoster != null) {
+        navigate(leaveRoster);
+        lastReturn = elapsed();
+        continue;
+      }
       Point h = first(TOP, "@zhuye", "@zhuye1", "@zhuye2");
       if (h != null) {
         navigate(h);
@@ -525,6 +544,7 @@ class Runner {
       if (p.optBoolean("eventBattle") && !p.optBoolean("eventOnly")) {
         endDetail = new EventCombat(this).run();
         endTitle = "自动活动完成";
+        finishFavor();
         log(endTitle+" · "+endDetail);
         return;
       }
@@ -562,10 +582,40 @@ class Runner {
               ? (gate.manual ? "已在游戏内确认账号" : "已确认手机号")
               : "主界面昵称已匹配 · " + gate.matchedNickname;
       log(identity + " · " + Phones.mask(p.optString("phone")));
+      if (p.has("singleTask")) {
+        String id = p.optString("singleTask");
+        if (!OverlayActions.single(id)) throw new Exception("无法执行未知单项");
+        task = id;
+        String label = id.equals("sign") ? "每日签到" : Store.label(id);
+        stage(label + "  1 / 1", "正在定位游戏页面");
+        svc.guard(token);
+        log("开始单项 · " + label);
+        endDetail = id.equals("sign") ? checkSign(gate) : runTask(id, false);
+        if (TaskRewards.isRewardTask(id)) TaskRewards.leave(this);
+        endTitle = label + "结束";
+        finishFavor();
+        log(endTitle + " · " + endDetail);
+        return;
+      }
+      String trade=p.optString("tradeAction");
+      if(!trade.isEmpty()){
+        if(Store.accountKey(p).isEmpty())throw new Exception("请先核对兑换账号");
+        boolean journey=trade.equals("journey");
+        endTitle=journey?"活动签到结束":trade.equals("marketRead")?"兑换库存读取结束":"物资兑换结束";
+        endDetail=journey?new JourneyRun(this).run():new TradeRun(this).run(trade);
+        log(endTitle+" · "+endDetail);return;
+      }
       String extra=p.optString("growthAction");
       if(!extra.isEmpty()){
-        boolean archive=extra.equals("dress")||extra.equals("awaken");
-        endDetail=archive?new WardrobeScan(this).run(extra):new GrowthRun(this).run(extra.equals("preview"));
+        if(GrowthProject.mode(p)==GrowthProject.FAVOR&&(extra.equals("growth")||extra.equals("preview"))){
+          boolean preview=extra.equals("preview");
+          endDetail=new FavorPromotion(this).run(preview,null);
+          endTitle=preview?"好感度同步结束":"好感度突破结束";
+          log(endTitle+" · "+endDetail);
+          return;
+        }
+        boolean archive=extra.equals("dress")||extra.equals("awaken")||extra.equals("teaScan");
+        endDetail=extra.equals("teaScan")?new TeaAffinity(this).run():archive?new WardrobeScan(this).run(extra):new GrowthRun(this).run(extra.equals("preview"));
         endTitle=archive?"资料检查结束":extra.equals("preview")?"材料检查结束":"培养结束";
         log(endTitle+" · "+endDetail);
         return;
@@ -578,6 +628,7 @@ class Runner {
         }else{
           endDetail=new WeeklyRun(this).run();
           endTitle=p.optBoolean("weeklyScan")?"周常检查结束":"周常执行结束";
+          finishFavor();
         }
         log(endTitle+" · "+endDetail);
         return;
@@ -604,9 +655,7 @@ class Runner {
       stage("每日签到  1 / " + total, "检查可领状态");
       boolean signChecked = true;
       try {
-        if (gate.reopenCalendar) SignCalendar.reopen(this);
-        String result = gate.checkedCalendar && !gate.reopenCalendar ? "今日已签到（日历已勾选）" : sign();
-        store.rememberSign(p, result);
+        String result = checkSign(gate);
         log("每日签到 · " + result);
       } catch (Exception e) {
         svc.guard(token);
@@ -638,7 +687,8 @@ class Runner {
           try {
             if (insideCompany) company(); else home();
           } catch (Exception navigation) {
-            throw new Exception(Store.label(id) + " · " + e.getMessage() + "。返回主页未成功，后续任务未执行");
+            throw new Exception(Store.label(id) + " · " + e.getMessage()
+                + (insideCompany ? "。未能返回派遣公司" : "。未能返回主页") + "，后续任务未执行");
           }
         }
       }
@@ -652,6 +702,7 @@ class Runner {
               + "，待复核 "
               + (pending + (signChecked ? 0 : 1))
               + " 项";
+      finishFavor();
       log(
           "队列结束 · "
               + (signChecked ? "已检查签到" : "签到待复核")
@@ -665,6 +716,21 @@ class Runner {
     } finally {
       if (v != null && v.image != null) v.image.recycle();
     }
+  }
+
+  private void finishFavor() throws Exception {
+    Set<String> ready=FavorPromotion.pending(store,p,gainedFavor);
+    if(ready.isEmpty())return;
+    String result=new FavorPromotion(this).run(false,ready);
+    log("自动突破 · "+result);
+    endDetail+=" · "+result;
+  }
+
+  private String checkSign(PhoneGate gate) throws Exception {
+    if (gate.reopenCalendar) SignCalendar.reopen(this);
+    String result = gate.checkedCalendar && !gate.reopenCalendar ? "今日已签到（日历已勾选）" : sign();
+    store.rememberSign(p, result);
+    return result;
   }
 
   String runTask(String id, boolean previousCompany) throws Exception {
@@ -764,7 +830,7 @@ class Runner {
     Rect title = new Rect(65,4,224,67);
     if (first(title,"@officeRoomTitle","@officeRoomLight","@workshopRoomTitle","@teaRoomMark",
             "=办公室","=工作间","=博览厅","=茶室") != null) return v.anchored(55,32,0,0);
-    return null;
+    return "tea".equals(task) ? FavorBook.returnButton(this) : null;
   }
 
   void company() throws Exception {

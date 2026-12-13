@@ -23,8 +23,10 @@ final class GrowthPlan {
   final Map<String,Integer> stock=new LinkedHashMap<>(),boxes=new LinkedHashMap<>(),farm=new LinkedHashMap<>();
   final Map<String,String> use=new LinkedHashMap<>();
   final Map<String,JSONArray> stages=new LinkedHashMap<>();
+  final JSONObject purchase=new JSONObject();
   int xp;
   boolean equipment;
+  final Set<String> weaponMaterials=new LinkedHashSet<>();
   final List<int[]> legs=new ArrayList<>();
   void precision(String name)throws Exception{
     JSONObject cost=d.getJSONObject("precision").optJSONObject(name);
@@ -161,7 +163,8 @@ final class GrowthPlan {
     if(n<=0)return;
     add(boxes,box,n);add(lack,name,-n);use.put(name,box);
   }
-  void prepare(JSONArray rows)throws Exception{
+  void prepare(JSONArray rows)throws Exception{prepare(rows,null);}
+  void prepare(JSONArray rows,TradeBook trade)throws Exception{
     for(int i=0;i<rows.length();i++){
       JSONArray row=rows.getJSONArray(i);
       Map<String,Integer> drops=yields(row);
@@ -191,6 +194,21 @@ final class GrowthPlan {
     // Include materials reserved for recipes before sharing each box pool.
     for(String key:need.keySet())reserveBox(key);
     Map<String,Integer> remaining=new LinkedHashMap<>(lack);
+    if(trade!=null&&equipment&&p.optBoolean("growTrade")&&trade.pending()==null){
+      // Only materials named in a weapon's breakthrough nodes can consume tokens.
+      // Experience, money and crafting ingredients keep their existing sources.
+      for(TradeBook.Offer o:TradeBook.offers.values()){
+        String item=o.name;
+        if(!weaponMaterials.contains(item)||o.limit==0||group(item)!=4||!GrowthPlan.boxFor(item).startsWith("考核"))continue;
+        int missing=remaining.getOrDefault(item,0);
+        int room=trade.left(o)-trade.plan().optInt(o.id);
+        long free=trade.spare(o.shelf)-TradeBook.cost(purchase,o.shelf);
+        if(missing<=0||room<=0||free<o.price)continue;
+        int n=(int)Math.min(Math.min(room,missing),free/o.price);
+        purchase.put(o.id,n);add(remaining,item,-n);
+        if(remaining.get(item)<=0)blocked.remove(item);
+      }
+    }
     List<String> keys=new ArrayList<>(remaining.keySet());
     keys.sort(Comparator.comparingInt(k->k.equals("冬谷币")?3:k.contains("资质证明")?2:k.contains("社会")?1:0));
     for(String k:keys){

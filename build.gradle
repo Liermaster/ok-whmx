@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'cn.wuhua.daybook'
     compileSdk 35
-    defaultConfig { applicationId 'cn.wuhua.daybook'; minSdk 30; targetSdk 35; versionCode 77; versionName '1.8.1' }
+    defaultConfig { applicationId 'cn.wuhua.daybook'; minSdk 30; targetSdk 35; versionCode 85; versionName '1.9.0' }
     sourceSets.main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res']; assets.srcDirs = ['assets'] }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     packaging { jniLibs { useLegacyPackaging true } }
