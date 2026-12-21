@@ -82,38 +82,56 @@ final class GrowthBranches {
   boolean map()throws Exception{
     return a.title("器者考核")&&!a.text("解锁条件")&&!a.text("库存");
   }
-  void open(int id)throws Exception{
+  int visible(int id)throws Exception{
     for(int step=0;step<10;step++){
       g.check(map(),"未确认考核图");
-      int shift=offset(r.v.pixels);
-      if(shift<0){r.sleep(700);r.shot();shift=offset(r.v.pixels);}
+      int shift=offset(r.v.west.sample());
+      if(shift<0){r.sleep(700);r.shot();shift=offset(r.v.west.sample());}
       g.check(shift>=0&&map(),"未识别考核图的属性行");
       int x=x(id)-shift;
       if(x>=75&&x<=1180){
-        a.click(x,id%2==0?169:508,1030);
-        verifyPanel(id);
-        return;
+        return x;
       }
       boolean left=x>1180;
-      r.drag(left?930:346,426,left?346:930,426,1000);
+      r.listDrag(this::map,left?930:346,426,left?346:930,426,1000);
       r.sleep(980);r.shot();
     }
     throw new Exception("未定位 "+label(id));
   }
+  void open(int id)throws Exception{
+    int x=visible(id);
+    r.v.west.click(a,x,id%2==0?169:508,910);
+    verifyPanel(id);
+  }
+  // Bright teal active badges and dim locked badges use the same backgrounds
+  // across skills. Read the panel if the colour or map alignment is ambiguous.
+  static int state(int[] pixels,int x,int y){
+    int teal=0,light=0,dark=0;
+    for(int j=-24;j<=24;j+=2)for(int i=-24;i<=24;i+=2){
+      if(Math.abs(i)+Math.abs(j)>29)continue;
+      int c=pixels[(y+j)*1280+x+i],r=c>>16&255,g=c>>8&255,b=c&255;
+      if(g>=74&&b>68&&g>r+23)teal++;
+      if(Math.min(r,Math.min(g,b))>195)light++;
+      if(Math.max(r,Math.max(g,b))<125)dark++;
+    }
+    if(teal>57&&light>=20&&dark>=28&&dark<300)return 1;
+    if(teal<12&&light<9&&dark>144||dark>336&&teal<55)return 0;
+    return -1;
+  }
   String area(int x,int y,int dx,int dy)throws Exception{
     StringBuilder result=new StringBuilder();
     for(Ocr.Word w:r.v.words(Runner.ALL)){
-      if(Math.abs(w.box.centerX()-x)<dx&&Math.abs(w.box.centerY()-y)<dy)
+      if(r.v.east.near(w,x,y,dx-1,dy-1))
         result.append(RoleLabel.key(w.text));
     }
     return result.toString().replace("強化","强化");
   }
   void verifyPanel(int id)throws Exception{
     String title=area(1100,94,145,18);
-    boolean branch=id%2==0?(title.contains("被动")||title.contains("绝技")||title.contains("职业")||title.contains("普攻")):
+    boolean branch=id%2==0?(title.contains("被动")||title.contains("绝技")||title.contains("职业")||title.contains("普攻")||title.contains("常击")):
         title.equals(ATTR[id/2]+"强化");
     String level=area(1010,292,87,15);
-    if(!level.matches(".*等级达到[0-9]+$"))level=RoleLabel.at(r.v,1010,293,138,30);
+    if(!level.matches(".*等级达到[0-9]+$"))level=r.v.east.line(1010,293,138,30);
     g.check(a.title("器者考核")&&a.text("解锁条件")&&!a.text("库存")&&branch&&
         level.equals("等级达到"+LEVEL[id/2]),"未确认 "+label(id)+" · "+title+" "+level);
   }
@@ -129,7 +147,7 @@ final class GrowthBranches {
       if(count<4)for(int j=0;j<count;j++)xs[j]=1098+41*(2*j-count+1);
       int lit=0;
       for(int y=419;y<477;y++)for(int x=xs[0]-17;x<xs[0]+4;x++)
-        if(StockShelf.light(r.v.pixels[y*1280+x])>93)lit++;
+        if(StockShelf.light(r.v.east.pixel(x,y))>93)lit++;
       if(lit>172)return xs;
     }
     throw new Exception("未读出材料栏");
@@ -137,23 +155,48 @@ final class GrowthBranches {
   boolean ready()throws Exception{
     int red=0;
     for(int y=590;y<=618;y+=3)for(int x=985;x<1227;x+=5){
-      int c=r.v.pixels[y*1280+x];
+      int c=r.v.east.pixel(x,y);
       if(android.graphics.Color.red(c)>100&&android.graphics.Color.red(c)>android.graphics.Color.green(c)*1.65)red++;
     }
     return red>250&&!a.text("未达成")&&!a.text("未解锁")&&a.exact("考核",1105,606,71,20)!=null;
   }
-  void read()throws Exception{
+  void read()throws Exception{read(false);}
+  void read(boolean update)throws Exception{
     pending.clear();
-    for(int id:selected(r.p,g.goal)){
-      r.progress(g.name+" · 核算 "+label(id));
-      open(id);
-      if(!passed()){
-        JSONObject row=g.audit.capture(0,columns());
-        verifyPanel(id);
+    int shift=-1;
+    List<Integer> ids=selected(r.p,g.goal);
+    if(update&&!ids.contains(23))ids.add(23);
+    for(int id:ids){
+      JSONObject row=GrowthData.branch(g.d,g.name,id);
+      if(update&&row!=null)continue;
+      boolean open=row==null,passed=false;
+      if(LEVEL[id/2]<=g.level||update){
+        if(shift<0||x(id)-shift<75||x(id)-shift>1180){
+          int center=visible(id);shift=x(id)-center;
+        }
+        int status=state(r.v.west.sample(),x(id)-shift,id%2==0?169:508);
+        if(status==1)continue;
+        open|=status<0;
+      }
+      if(open){
+        r.progress(g.name+" · "+(row==null?"补录 ":"确认 ")+label(id));
+        open(id);
+        passed=passed();
+        if(!passed){
+          int[] xs=columns();
+          if(!GrowthData.agrees(row,g.audit.costs(0,false,xs))){
+            row=g.audit.capture(0,xs);
+            verifyPanel(id);
+            GrowthData.remember(g,"b"+id,row);
+          }
+        }
+        r.v.west.click(a,310,653,660);
+        g.check(map(),"未返回考核图");shift=-1;
+      }
+      if(!passed&&!update){
         pending.put(id,row);
         g.liveCosts.append(label(id)).append("　").append(GrowthProject.materials(row)).append("\n");
       }
-      a.click(310,653,660);
     }
   }
   void include(GrowthPlan plan)throws Exception{
@@ -165,7 +208,7 @@ final class GrowthBranches {
     if(pending.isEmpty())return;
     g.actor();
     g.check(a.exact("考核",978,203,48,24)!=null,"未确认考核入口");
-    a.click(978,203,1240);
+    a.press("考核",978,203,48,24,1240);
     for(Map.Entry<Integer,JSONObject> item:pending.entrySet()){
       int id=item.getKey();
       r.progress(g.name+" · 点亮 "+label(id));
@@ -173,24 +216,24 @@ final class GrowthBranches {
       if(!passed()){
         JSONObject planned=item.getValue();
         int[] xs=columns();
-        JSONObject actual=g.audit.capture(0,xs);
-        verifyPanel(id);
-        g.check(planned.length()==actual.length(),"材料栏已变化");
-        for(Iterator<String> it=planned.keys();it.hasNext();){
-          String key=it.next();
-          g.check(planned.getInt(key)==actual.optInt(key,-1),label(id)+" 所需材料已变化");
+        int[] amounts=g.audit.costs(0,true,xs);
+        if(!GrowthData.agrees(planned,amounts)){
+          JSONObject actual=g.audit.capture(0,xs);
+          verifyPanel(id);
+          GrowthData.remember(g,"b"+id,actual);
+          throw new Exception(label(id)+" 用量有变化，已更新材料资料，请重新核算");
         }
-        g.audit.costs(0,true,xs);
         g.check(ready(),label(id)+" 前置未完成");
         Point confirm=a.exact("考核",1105,606,71,20);
         g.check(confirm!=null,"未找到考核按钮");
-        a.submit(confirm);
+        MaterialLedger receipt=a.change(confirm,label(id),MaterialLedger.cost(planned));
         a.afterUpgrade(false);
-        if(!map())a.click(310,653,660);
+        if(!map())r.v.west.click(a,310,653,660);
         open(id);
         g.check(passed(),label(id)+" 结果未确认，未重复提交");
+        receipt.confirmed();
       }
-      a.click(310,653,660);
+      r.v.west.click(a,310,653,660);
     }
     r.home();
   }

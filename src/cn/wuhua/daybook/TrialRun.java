@@ -62,11 +62,11 @@ final class TrialRun {
   void enlist() throws Exception{
     if(s.overview()){
       if(!s.has("start"))throw new Exception(label()+"试炼未开放或已有进度");
-      r.touch(s.edge(1207,649,1280,720));r.sleep(1000);
+      r.checkedTouch(s.button("start",1207,649,1280,720));r.sleep(1000);
       await(()->s.roster()||s.bench(),22,"未进入器者选择");
     }
     if(s.roster()&&!s.fullRoster()){
-      r.touch(s.pos(831,71));r.sleep(650);
+      r.touch(s.quick());r.sleep(650);
       await(()->s.picker(),12,"未进入快速上阵");
     }
     if(s.picker()){
@@ -75,13 +75,18 @@ final class TrialRun {
     }
     if(s.roster()){
       if(!s.fullRoster() || !s.has("start"))throw new Exception("试炼上阵条件未满足");
-      r.touch(s.edge(1207,649,1280,720));r.sleep(1100);
+      r.checkedTouch(s.button("start",1207,649,1280,720));r.sleep(1100);
       await(()->s.bench(),35,"未进入战前编队");
     }
   }
 
   void toggleAuto() throws Exception{
-    r.touch(s.edge(1237,159,1280,0));
+    TrialScreen.Auto before=s.auto();
+    if(before==TrialScreen.Auto.UNKNOWN)return;
+    r.sleep(160);r.shot();
+    if(s.auto()!=before)return;
+    Point hit=s.marks.at(before==TrialScreen.Auto.OFF?"manual":"auto",1237,159,1280,0,30);
+    if(hit!=null)r.checkedTouch(hit);
   }
 
   // Only pause an active A on the spring clock. The requested pause takes
@@ -99,7 +104,7 @@ final class TrialRun {
           r.progress("拨针 · 青阳 → 朱明");
           r.touch(r.v.anchored(299,544,0,720));
           await(()->s.toSummer(),6,"未确认青阳切换到朱明，未点确认");
-          r.touch(s.pos(977,438));
+          r.checkedTouch(s.button("dialOK",977,438,640,360));
           await(()->!s.spring() && s.has("summer") && s.has("wait"),8,"拨针结果未确认");
           r.log("试炼 · 已拨针避开青阳，切换到朱明");
         }
@@ -116,12 +121,12 @@ final class TrialRun {
 
   void fight() throws Exception{
     r.progress("进入战斗准备");
-    r.touch(s.edge(1207,649,1280,720));
+    r.checkedTouch(s.button("start",1207,649,1280,720));
     r.sleep(2000);
     await(()->s.deploy()||s.stats()||s.has("duty"),90,"战斗加载超时");
     if(s.deploy()){
       r.progress("开始战斗");
-      r.touch(s.edge(1162,679,1280,720));
+      r.checkedTouch(s.button("deploy",1162,679,1280,720));
       r.sleep(1300);
     }
     long start=r.elapsed(),lastSeen=start,lastTap=0;
@@ -134,7 +139,7 @@ final class TrialRun {
         r.progress("战斗结算，确认下一关");
         // The last reward card can still be animating when 确定 appears.
         for(int i=0;i<3 && s.stats();i++){
-          r.touch(s.pos(976,656));r.sleep(1800);r.shot();
+          r.checkedTouch(s.button("confirm",976,656,640,360));r.sleep(1800);r.shot();
         }
         if(s.stats())throw new Exception("结算界面未关闭，未重复开战");
         return;
@@ -198,7 +203,7 @@ final class TrialRun {
       }else{
         await(()->s.overview()||s.bench()&&s.stage()==6,35,"未确认本侧第五关通过");
         if(s.bench()){
-          r.touch(s.edge(51,31,0,0));
+          r.touch(r.pageBack());
           await(()->s.overview(),20,"未返回左右选择页");
         }
       }
@@ -206,7 +211,7 @@ final class TrialRun {
     }
     if(limit==4 && s.bench() && s.stage()==5){
       r.progress("已完成第四关，返回左右选择页");
-      r.navigate(s.edge(51,31,0,0));
+      r.navigate(r.pageBack());
       await(()->s.overview(),20,"未确认退出第四关，已保留第五关");
     }
   }
@@ -219,7 +224,7 @@ final class TrialRun {
 
   void scrollRewards(int from,int to,int duration)throws Exception{
     Point a=s.pos(620,from),b=s.pos(620,to);
-    r.drag(a.x,a.y,b.x,b.y,duration);
+    r.listDrag(s::rewards,a.x,a.y,b.x,b.y,duration);
     r.sleep(1680);r.shot();
     if(!s.rewards())throw new Exception("奖励列表发生变化");
   }
@@ -287,7 +292,7 @@ final class TrialRun {
   // identify the side. Recover the overview before committing a new roster.
   void resumeEntry() throws Exception {
     if(s.trialPicker()){
-      r.navigate(s.pos(606,659));
+      r.navigate(s.grid().button(false));
       await(()->s.roster()||s.overview(),10,"未退出快速上阵");
     }
     if(s.bench() && s.stage()!=6 && TrialSchedule.sidePlan(r.p,0).equals(TrialSchedule.sidePlan(r.p,1)) && TrialProject.field(r.p,0)==TrialProject.field(r.p,1)){
@@ -298,7 +303,7 @@ final class TrialRun {
       return;
     }
     if(s.roster() || s.bench()){
-      r.navigate(s.edge(51,31,0,0));
+      r.navigate(r.pageBack());
       await(()->s.overview(),15,"未能确认试炼左右选择页");
     }
   }

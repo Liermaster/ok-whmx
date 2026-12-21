@@ -39,12 +39,14 @@ final class Store {
   };
   static final String DEFAULT_GAME = "com.cipaishe.laigu";
   final SharedPreferences prefs;
+  final ProfileStore profilesDb;
   final Context context;
   EventUpdate eventUpdate;
 
   Store(Context c) {
     context = c;
     prefs = c.getSharedPreferences("profiles", 0);
+    profilesDb=new ProfileStore(prefs);
   }
 
   static final String COMPANY = "company";
@@ -124,46 +126,17 @@ final class Store {
     put(p, "popups", true);
     put(p, "char", "金翅鸟");
     put(p, "stage", 13);
-    put(p, "runs", 1);
+    put(p, "runs", 0);
     put(p, "summons", 1);
     put(p, "cups", 1);
     put(p, "hours", 20);
     return p;
   }
 
-  JSONArray profiles() {
-    try {
-      JSONArray profiles = new JSONArray(prefs.getString("profiles", "[" + fresh("账号一") + "]"));
-      if (profiles.length() == 0) profiles.put(fresh("账号一"));
-      for (int i = 0; i < profiles.length(); i++) {
-        JSONObject profile = profiles.getJSONObject(i);
-        TrialProject.upgradeRoster(profile);
-        JSONArray old = profile.optJSONArray("order"), order = new JSONArray();
-        Set<String> remaining = new LinkedHashSet<>(Arrays.asList(IDS));
-        if (old != null)
-          for (int j = 0; j < old.length(); j++) {
-            String id = old.optString(j);
-            if (remaining.remove(id)) order.put(id);
-          }
-        for (String id : remaining) order.put(id);
-        put(profile, "order", order);
-        put(profile, "order", flatten(order(profile, false), order(profile, true)));
-        JSONObject enabled = profile.optJSONObject("enabled");
-        if (enabled == null) put(profile, "enabled", new JSONObject());
-        else enabled.remove("sign");
-        if (!profile.has("phone")) put(profile, "phone", Phones.full(profile.optString("account")));
-        profile.remove("account");
-        profile.remove("nick");
-      }
-      return profiles;
-    } catch (Exception e) {
-      return new JSONArray().put(fresh("账号一"));
-    }
-  }
+  JSONArray profiles() { return profilesDb.load(); }
 
-  void save(JSONArray a, int i) {
-    prefs.edit().putString("profiles", a.toString()).putInt("selected", i).apply();
-  }
+  void save(JSONArray a,int i){ saveChecked(a,i); }
+  boolean saveChecked(JSONArray a,int i){ return profilesDb.save(a,i); }
 
   static String accountKey(JSONObject p) {
     String phone = Phones.full(p.optString("phone"));
@@ -173,7 +146,9 @@ final class Store {
   // Keys keep the saved selection attached to the phone even after profiles are edited or removed.
   List<JSONObject> batchProfiles(boolean selectedOnly) {
     Map<String, JSONObject> available = new LinkedHashMap<>();
-    JSONArray all = profiles();
+    ProfileStore view=new ProfileStore(prefs);
+    JSONArray all=view.load();
+    if(view.locked())return Collections.emptyList();
     for (int i = 0; i < all.length(); i++) {
       JSONObject profile = all.optJSONObject(i);
       String key = accountKey(profile);
@@ -181,7 +156,7 @@ final class Store {
     }
     List<JSONObject> result = new ArrayList<>();
     String saved = prefs.getString("batchOrder", null);
-    if (saved == null) return new ArrayList<>(available.values());
+    if (saved == null) return selectedOnly?Collections.emptyList():new ArrayList<>(available.values());
     try {
       JSONArray order = new JSONArray(saved);
       for (int i = 0; i < order.length(); i++) {
@@ -262,7 +237,7 @@ final class Store {
   }
 
   boolean uniqueNickname(JSONObject target, JSONArray profiles, String observed) {
-    if (observed.isEmpty() || !observed.equals(homeNickname(target))) return false;
+    if (profilesDb.locked() || observed.isEmpty() || !observed.equals(homeNickname(target))) return false;
     for (int i = 0; i < profiles.length(); i++) {
       JSONObject other = profiles.optJSONObject(i);
       if (!other.optString("pkg").equals(target.optString("pkg"))

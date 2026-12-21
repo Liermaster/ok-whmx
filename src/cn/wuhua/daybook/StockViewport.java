@@ -6,6 +6,7 @@ import java.io.InputStream;
 /** Align the six-column stock grid using its home icon and selected category. */
 final class StockViewport implements AutoCloseable {
   final Vision.Patch home;
+  private final PanelSearch search=new PanelSearch();
   final int group;
   final Rect lastGame = new Rect(), panel = new Rect();
   final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -22,7 +23,7 @@ final class StockViewport implements AutoCloseable {
   }
 
   Rect locate(Bitmap frame, Rect game) {
-    if (game.equals(lastGame) && !panel.isEmpty()) return panel;
+    // Keep the last placement only as a candidate; the panel can slide inside one window.
     if (!game.equals(lastGame)) { panel.setEmpty(); lastGame.set(game); }
     float unit = Math.min(game.width()/1280f, game.height()/720f);
     int w = Math.round(1280*unit), h = Math.round(720*unit);
@@ -32,9 +33,20 @@ final class StockViewport implements AutoCloseable {
       pixels = new int[1280*720];
     }
     Canvas canvas = new Canvas(sample);
-    for (int alignment : new int[]{1,0,2}) {
-      int x = game.left+(game.width()-w)*alignment/2, y = game.top+(game.height()-h)*alignment/2;
-      Rect area = new Rect(x,y,x+w,y+h);
+    for(int alignment:new int[]{-1,1,0,2,3}){
+      Rect area;
+      if(alignment==-1){
+        if(panel.isEmpty()||!game.contains(panel))continue;
+        area=new Rect(panel);
+      }else if(alignment==3){
+        if(!search.prepare(frame,game,w,h))continue;
+        int off=search.offset(home,219,12,.91);
+        if(off<0)continue;
+        area=search.candidate(game,w,h,off);
+      }else{
+        int x=game.left+(game.width()-w)*alignment/2,y=game.top+(game.height()-h)*alignment/2;
+        area=new Rect(x,y,x+w,y+h);
+      }
       canvas.drawBitmap(frame, area, Vision.ALL, filter);
       sample.getPixels(pixels,0,1280,0,0,1280,720);
       if (!StockShelf.selectedTab(pixels,group)) continue;
@@ -49,6 +61,7 @@ final class StockViewport implements AutoCloseable {
   }
 
   public void close() {
+    search.close();
     if (sample != null) sample.recycle();
   }
 }

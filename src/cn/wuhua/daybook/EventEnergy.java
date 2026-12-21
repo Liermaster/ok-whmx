@@ -57,7 +57,8 @@ final class EventEnergy {
     if(previous>=0 && balance<=previous)throw new Exception("用药后体力未增加，未重复使用");
     if(balance>=cost)return false;
     String reason=stage+" 体力不足（当前 "+balance+"，需要 "+cost+"）";
-    if(!r.p.optBoolean("eventMedicine",false))throw new Exception(reason+"，未开启使用体力药，已停止");
+    if(!r.scope.owns(r))throw new Exception(reason+"，当前游戏账号未核实，未使用体力药");
+    if(!r.scope.mayUseMedicine(r))throw new Exception(reason+"，未开启使用体力药，已停止");
     if(used>=cost)throw new Exception("用药次数异常，已停止");
     Point open=plus();
     if(open==null)throw new Exception(reason+"，未确认体力补充入口，已停止");

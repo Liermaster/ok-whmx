@@ -93,7 +93,8 @@ final class GearPicker {
     if (m.active() || GrowthProject.mode(m.p) != mode) return;
     if (!name.equals(m.val("growWho" + mode))) {
       for (int i = 0; i < 3; i++) m.p.remove("growTerms" + mode + "_" + i);
-      WeeklyProject.save(m, "growWho" + mode, name);
+      if(mode==1){m.p.remove("lowWeapon");m.p.remove("lowStats");}
+        WeeklyProject.save(m, "growWho" + mode, name);
     }
     dialog.dismiss();
   }

@@ -14,6 +14,8 @@ public final class Main extends DashboardUi {
   Store store;
   JSONObject looks, p, tradeDraft;
   String tradeOwner="", tradeRevision="";
+  String seasonOwner="", seasonRevision="";
+  JSONObject seasonDraft;
   JSONArray accounts, people;
   GameData game;
   long dataStamp;
@@ -26,11 +28,12 @@ public final class Main extends DashboardUi {
   ScrollView scroll;
   // Page IDs are saved across rotation and determine which task starts.
   // Both navigation layouts use the same independent display order.
-  static final int DAILY = 0, ACCOUNTS = 1, JOURNAL = 2, RESEARCH = 3, TRIAL = 4, EVENT = 5, LIBRARY = 6, GROW = 7, TRADE = 8;
-  private static final int[] NAV_ORDER = {DAILY, RESEARCH, TRIAL, GROW, TRADE, JOURNAL, LIBRARY, ACCOUNTS};
-  private static final String[] SHORT_NAV = {"日常", "账号", "记录", "周常", "战斗", "战斗", "资料", "培养", "兑换"};
-  static final String[] NAV = {"日常队列", "账号管理", "执行记录", "周常", "自动战斗", "自动战斗", "资料工具", "培养", "兑换与签到"};
-  static final int[] ICON = {R.drawable.ui_queue, R.drawable.ui_person, R.drawable.ui_log, R.drawable.ui_calendar, R.drawable.ui_trial, R.drawable.ui_play, R.drawable.ui_tune, R.drawable.ui_up, R.drawable.ui_market};
+  static final int DAILY = 0, ACCOUNTS = 1, JOURNAL = 2, RESEARCH = 3, TRIAL = 4, EVENT = 5, LIBRARY = 6, GROW = 7, TRADE = 8, SHOWCASE = 9, AWAKEN_TRIAL = 10, STORY = 11, SERIES = 12;
+  int seriesTab;
+  private static final int[] NAV_ORDER = {DAILY, RESEARCH, TRIAL, GROW, TRADE, SERIES, JOURNAL, LIBRARY, ACCOUNTS};
+  private static final String[] SHORT_NAV = {"日常", "账号", "记录", "周常", "战斗", "战斗", "资料", "培养", "兑换", "战斗", "战斗", "战斗", "多项"};
+  static final String[] NAV = {"日常队列", "账号管理", "执行记录", "周常", "自动战斗", "自动战斗", "资料工具", "培养", "兑换与签到", "自动战斗", "自动战斗", "自动战斗", "多项执行"};
+  static final int[] ICON = {R.drawable.ui_queue, R.drawable.ui_person, R.drawable.ui_log, R.drawable.ui_calendar, R.drawable.ui_trial, R.drawable.ui_play, R.drawable.ui_tune, R.drawable.ui_up, R.drawable.ui_market, R.drawable.ui_play, R.drawable.ui_play, R.drawable.ui_play, R.drawable.ui_check};
 
   @Override
   public void onCreate(Bundle saved) {
@@ -73,6 +76,7 @@ public final class Main extends DashboardUi {
     page = target;
     sorting = false;
     scrollY = 0;
+    if (target == TRADE) tradeTab = Math.max(0, Math.min(2,route.getIntExtra("weeklyTab",0)));
     if (target == RESEARCH) weeklyTab = Math.max(0, Math.min(2, route.getIntExtra("weeklyTab",0)));
     String task = route.getStringExtra("selectedTask");
     boolean specific = target == DAILY && Arrays.asList(Store.IDS).contains(task) && configurable(task);
@@ -142,7 +146,10 @@ public final class Main extends DashboardUi {
   }
 
   void persist() {
-    store.save(accounts, index);
+    if(!store.saveChecked(accounts,index)){
+      accounts=store.profiles();index=store.selected(accounts);p=accounts.optJSONObject(index);
+      toast("账号资料已变化或异常，本次修改未保存，请核对账号管理");
+    }
   }
 
   void redraw() {
@@ -245,7 +252,7 @@ public final class Main extends DashboardUi {
     pad(content, wide ? 22 : 16, 15);
     scroll = scrolling(content);
     panes.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
-    if (split || page==TRADE&&tradeTab==0&&c.screenWidthDp>=955) {
+    if (split || page==TRADE&&tradeTab!=1&&c.screenWidthDp>=955) {
       View rule = new View(this);
       rule.setBackgroundColor(line);
       panes.addView(rule, new LinearLayout.LayoutParams(1, -1));
@@ -267,11 +274,18 @@ public final class Main extends DashboardUi {
     else if (page == JOURNAL) journal();
     else if (page == LIBRARY) library();
     else {
-      if(page==TRIAL||page==EVENT)tabs(content,new String[]{"自动试炼","自动活动"},page==TRIAL?0:1,k->go(k==0?TRIAL:EVENT));
-      if(page==TRADE)TradeProject.draw(this);
+      if(page==TRIAL||page==EVENT||page==STORY||DemoProject.page(page)){
+        int[] battlePages={TRIAL,EVENT,STORY,SHOWCASE,AWAKEN_TRIAL};
+        tabs(content,new String[]{"自动试炼","自动活动","活动剧情","奇技初试","焕彰试用"},
+            page==TRIAL?0:page==EVENT?1:page==STORY?2:3+DemoProject.kind(page),k->go(battlePages[k]));
+      }
+      if(page==SERIES)SeriesPage.draw(this);
+      else if(page==TRADE)TradeProject.draw(this);
       else if (page == RESEARCH) WeeklyProject.draw(this);
       else if (page == GROW) GrowthProject.draw(this);
       else if (page == TRIAL) TrialProject.draw(this);
+      else if (page==STORY) SeasonProject.draw(this,true);
+      else if (DemoProject.page(page)) DemoProject.draw(this);
       else EventProject.draw(this);
       if (page != RESEARCH || weeklyTab!=2 || active()) footer();
     }
@@ -303,7 +317,7 @@ public final class Main extends DashboardUi {
     item.setOrientation(side ? 0 : 1);
     item.setGravity(side ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
     if (side) pad(item, 10, 0);
-    boolean selected=page==n||n==TRIAL&&page==EVENT;
+    boolean selected=page==n||n==TRIAL&&(page==EVENT||page==STORY||DemoProject.page(page));
     int col = selected ? white : muted;
     touchable(item, selected ? green : 0, 10, false, () -> go(n));
     item.setSelected(selected);
@@ -370,11 +384,11 @@ public final class Main extends DashboardUi {
     liveTitle = text(drawnActive ? "正在执行" : "本次执行", 13, true);
     note.addView(liveTitle);
     space(note, 3);
-    liveLine = secondary(page == TRADE ? TradeProject.summary(this) : page == GROW ? GrowthProject.summary(p) : page == EVENT ? EventProject.summary(this) : page == TRIAL ? TrialSchedule.summary(p) : page == RESEARCH ? (weeklyTab==1?"金银纪行 · 一轮":WeeklyProject.summary(this)) : "自动签到 + " + enabledCount() + " 项任务", 12);
+    liveLine = secondary(page==SERIES ? SeriesPage.summary(p) : page==STORY ? SeasonProject.summary(this) : DemoProject.page(page) ? DemoProject.summary(p,DemoProject.kind(page)) : page == TRADE ? TradeProject.summary(this) : page == GROW ? GrowthProject.summary(p) : page == EVENT ? EventProject.summary(this) : page == TRIAL ? TrialSchedule.summary(p) : page == RESEARCH ? (weeklyTab==1?"金银纪行 · 一轮":WeeklyProject.summary(this)) : "自动签到 + " + enabledCount() + " 项任务", 12);
     note.addView(liveLine);
     stretch(foot, note);
     boolean running = active();
-    String label = running ? "停止执行" : page==TRADE ? (tradeTab==1?"领取签到":"开始兑换") : page == GROW ? (GrowthProject.mode(p)==GrowthProject.FAVOR?"开始突破":"开始培养") : page == EVENT ? "开始活动" : page == TRIAL ? "开始试炼" : page == RESEARCH ? (weeklyTab==1?"开始研学":"开始周常") : val("phone").isEmpty() ? "填写手机号" : "开始执行";
+    String label = running ? "停止执行" : page==SERIES ? "一键执行" : page==STORY ? "开始剧情" : DemoProject.page(page) ? "开始试用" : page==TRADE ? (tradeTab==1?"领取签到":tradeTab==2&&new SeasonBook(store,p).pending()!=null?"核对扣款":"开始兑换") : page == GROW ? (GrowthProject.mode(p)==GrowthProject.FAVOR?"开始突破":"开始培养") : page == EVENT ? (new SeasonBook(store,p).differentBoard()?"检查活动更新":"开始活动") : page == TRIAL ? "开始试炼" : page == RESEARCH ? (weeklyTab==1?"开始研学":"开始周常") : val("phone").isEmpty() ? "填写手机号" : "开始执行";
     foot.addView(
         action(
             label,
@@ -384,7 +398,10 @@ public final class Main extends DashboardUi {
               if (active()) {
                 DailyService.live.stopWork();
                 toast("已请求停止");
-              } else if(page==TRADE) TradeProject.start(this);
+              } else if(page==SERIES) SeriesPage.start(this);
+              else if(page==STORY) SeasonProject.start(this,true);
+              else if(page==TRADE) TradeProject.start(this);
+              else if(page==EVENT&&new SeasonBook(store,p).differentBoard())checkEvents();
               else if (page == GROW) GrowthProject.start(this);
               else if (page >= RESEARCH) startRun(false, false);
               else if (val("phone").isEmpty()) phoneDialog(index);
@@ -394,9 +411,23 @@ public final class Main extends DashboardUi {
   }
 
   void tasks() {
+    try{
+      DailyProgress record=new DailyProgress(store,p);
+      String pending=record.summary();
+      if(!pending.isEmpty()){
+        option(card(content),"本账号日常可续跑",pending+"。重新启动会跳过已完成和回执不明的项目，点此查看。",()->{
+          if(active()){toast("请先停止队列");return;}
+          new AlertDialog.Builder(this).setTitle("本账号日常进度").setMessage(pending+"。续跑时仍会核对账号。回执不明的任务请先在游戏内核实，已确认需要补做时可单独启动。清除进度后重新运行整队可能再次消耗体力或材料。")
+              .setNegativeButton("保留进度",null).setPositiveButton("已核实，清除进度",(d,i)->{
+                if(active()||!record.key.equals(DailyProgress.key(p)))return;
+                try{record.clear();redraw();}catch(Exception e){toast(e.getMessage());}
+              }).show();
+        });
+      }
+    }catch(Exception e){content.addView(secondary("日常进度读取异常，请核对执行记录",14));}
     LinearLayout batch = row(content);
     int count = store.batchProfiles(true).size();
-    batch.addView(action("一键多账号日常（" + count + "）", R.drawable.ui_play, true, this::startBatch));
+    batch.addView(action(count==0?"选择多账号名单":"一键多账号日常（" + count + "）", R.drawable.ui_play, true, this::startBatch));
     space(batch, 8);
     batch.addView(action("选择与排序", 0, false, this::batchSettings));
     space(content, 10);
@@ -408,7 +439,11 @@ public final class Main extends DashboardUi {
     boolean boardStored = EventReport.isBoard(stored);
     if (boardStored) stored = "";
     if (boardResult) result = "";
-    if (boardStored || stored.isEmpty()) {
+    SeasonBook activeSeason=new SeasonBook(store,p);
+    if(activeSeason.differentBoard()){
+      if(!stored.startsWith(activeSeason.name()))stored="";
+      if(!result.contains(activeSeason.name()))result="";
+    } else if (boardStored || stored.isEmpty()) {
       try {
         EventHistory current = new EventHistory(store,p,game.editions.get(EventBoard.EVENT));
         String counts = current.counts();
@@ -442,6 +477,7 @@ public final class Main extends DashboardUi {
     update.setContentDescription("检查活动更新");
     touchable(update,soft,10,false,this::checkEvents);
     header.addView(update);
+    SeasonProject.status(this,event);
     if(!result.isEmpty()){
       String info=timed?status[1]:result;
       if(mapped&&info.startsWith(EventBoard.MAP+" · "))info=info.substring(EventBoard.MAP.length()+3);
@@ -755,6 +791,7 @@ public final class Main extends DashboardUi {
         option(card, "编辑角色资料", val("char"), () -> roleForm(false,true,val("char")));
         divider(card);
         option(card, "品茗话题与选项", val("char"), this::showAnswers);
+        card.addView(secondary("优先邀请指定器者。请不到时改邀在场器者，沿用已泡好的茶，不修改首选。",13));
         divider(card);
         option(card, "本账号好感度", favorLabel(), this::editFavor);
         divider(card);
@@ -1116,7 +1153,7 @@ public final class Main extends DashboardUi {
     divider(archive);
     option(archive,"识别适配茶叶","按头像读取茶室名单，不消耗茶叶或体力",()->startSpecial("teaScan"));
     divider(archive);
-    option(archive,"检查新增焕彰","从器者列表更新可焕彰名单",()->startSpecial("awaken"));
+    option(archive,"同步本号焕彰进度","只看列表角标，白色已焕彰，深色未焕彰",()->startSpecial("awaken"));
     divider(archive);
     option(archive,"填写品茗选项","选择器者，保留已识别图片",()->{
       List<String> names=new ArrayList<>();
@@ -1159,7 +1196,7 @@ public final class Main extends DashboardUi {
           redraw();
         });
     divider(dataCard);
-    option(dataCard, "检查活动更新", "打开游戏，核对活动、关卡和掉落", this::checkEvents);
+    option(dataCard, "检查活动更新", "打开游戏，核对商店、剧情、战斗关卡和掉落", this::checkEvents);
     if (GameData.prefs(store).contains(EventUpdate.UNDO)) {
       divider(dataCard);
       option(dataCard, "撤回上次活动更新", "恢复更新前的活动资料", this::undoEventUpdate);
@@ -1180,6 +1217,22 @@ public final class Main extends DashboardUi {
   }
 
   void accountsPage() {
+    if(store.profilesDb.locked()){
+      content.addView(secondary("账号资料异常，当前只读，原始记录已保留。请先核对账号，恢复前将保留损坏记录。",15));
+      if(store.profilesDb.canRestore()){
+        boolean backup=store.profilesDb.hasBackup();
+        content.addView(action(backup?"恢复上次正常配置":"恢复仍可读取的账号",R.drawable.ui_person,false,()->
+            new AlertDialog.Builder(this).setTitle("恢复本机账号配置")
+                .setMessage(backup?"将以最近一次正常保存的账号列表替换当前列表。原始记录保留在本机。":"没有可用备份。仅恢复能完整读取的账号。异常记录隔离保存在本机。")
+                .setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
+                  if(active()||!store.profilesDb.restore()){toast("未能恢复，请核对当前状态");return;}
+                  accounts=store.profiles();index=store.selected(accounts);p=accounts.optJSONObject(index);
+                  redraw();
+                }).show()));
+      }
+      for(int j=0;j<accounts.length();j++)content.addView(secondary(phoneLabel(accounts.optJSONObject(j)),14));
+      return;
+    }
     LinearLayout heading = row(content);
     stretch(heading, text("游戏账号", 18, true));
     heading.addView(
@@ -1384,6 +1437,12 @@ public final class Main extends DashboardUi {
       return;
     }
     heading(content,"最近执行的记录");
+    int retries=0,stops=0;
+    for(String line:records.split("\n")){
+      if(line.contains("导航 · 已点「")&&!line.endsWith("第 1 次"))retries++;
+      if(line.contains("队列停止 ·"))stops++;
+    }
+    content.addView(secondary("当前记录内 · 导航重试 "+retries+" 次 · 队列中止 "+stops+" 次",13));
     space(content, 10);
     LinearLayout list = card(content);
     for (String s : records.split("\n")) {
@@ -1584,6 +1643,7 @@ public final class Main extends DashboardUi {
   }
 
   boolean serviceReady() {
+    if(store.profilesDb.locked()){toast("账号资料异常，请先核对账号管理");go(ACCOUNTS);return false;}
     if (DailyService.live == null) {
       new AlertDialog.Builder(this)
           .setTitle("开启" + getString(R.string.app_name) + "无障碍服务")
@@ -1604,16 +1664,19 @@ public final class Main extends DashboardUi {
   void startRun(boolean inventoryOnly,boolean eventOnly,String mode) {
     boolean weekly=mode.equals("scan") || mode.isEmpty() && page==RESEARCH && weeklyTab==0 && !eventOnly;
     boolean favor=mode.equals("favor");
+    boolean demo=DemoProject.page(page)&&!eventOnly&&!inventoryOnly&&
+        (mode.isEmpty()||mode.equals(DemoProject.mode(DemoProject.kind(page),true))||page==AWAKEN_TRIAL&&mode.equals("trialReview"));
     String extra=page==GROW&&mode.isEmpty()&&!eventOnly?"growth":mode;
     boolean growing=extra.equals("growth")||extra.equals("preview");
-    boolean discover=extra.equals("dress")||extra.equals("awaken")||extra.equals("teaScan");
+    boolean discover=extra.equals("dress")||extra.equals("awaken")||extra.equals("teaScan")||extra.equals("gearRead");
+    boolean season=mode.equals("seasonChapters")||mode.equals("seasonRead")||mode.equals("seasonBuy")||mode.equals("seasonStory");
     boolean trade=extra.equals("marketRead")||extra.equals("marketBuy")||extra.equals("journey");
-    if((growing||discover||trade)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
+    if((growing||discover||trade||season)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
     if(growing)try{
       String issue=GrowthProject.invalid(p,store.asset("growth.json"));
       if(issue!=null){toast(issue);return;}
     }catch(Exception ex){toast("无法读取培养资料");return;}
-    if((weekly||favor)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
+    if((weekly||favor||demo)&&Store.accountKey(p).isEmpty()){phoneDialog(index);return;}
     if(weekly && mode.isEmpty()){
       String issue=WeeklyProject.invalid(p);
       if(issue!=null){toast(issue);return;}
@@ -1625,7 +1688,17 @@ public final class Main extends DashboardUi {
     }
     if (!serviceReady()) return;
     try {
-      JSONObject run = new JSONObject(p.toString());
+      JSONObject run = OverlayActions.clean(p);
+      if(mode.equals("series")){
+        run.put(Series.RUN,true);
+        run.put("seriesWashApproved",Series.selected(p).contains("g2"));
+      }
+      boolean firstTeam=mode.matches("winterFirst[A-F]");
+      run.put("winterAction",firstTeam?"winterAuto":WinterRun.mode(mode)?mode:"");
+      if(firstTeam)run.put("winterFirst",mode.substring(mode.length()-1));
+      else run.remove("winterFirst");
+      run.put("seasonAction",season?mode:"");
+      if(mode.equals("seasonBuy"))run.put("approvedSeason",seasonRevision);
       run.put("tradeAction",trade?extra:"");
       if(mode.equals("marketBuy"))run.put("approvedTrade",tradeDraft==null?"":tradeDraft.toString());
       run.put("growthAction",growing||discover?extra:"");
@@ -1633,8 +1706,10 @@ public final class Main extends DashboardUi {
       run.put("weeklyScan",mode.equals("scan"));
       run.put("favorOnly",favor);
       run.put("researchOnly", page == RESEARCH && weeklyTab==1 && mode.isEmpty() && !eventOnly);
+      if(demo&&mode.equals("trialReview"))run.put("reviewTrials",true);
+      run.put("demoAction",demo?DemoProject.mode(DemoProject.kind(page),!mode.isEmpty()):"");
       run.put("trialOnly", page == TRIAL && !eventOnly);
-      run.put("eventBattle", page == EVENT && !eventOnly);
+      run.put("eventBattle", page == EVENT && !eventOnly && !season);
       run.put("inventoryOnly", inventoryOnly);
       run.put("eventOnly", eventOnly);
       run.put("readGame", eventOnly);

@@ -92,9 +92,7 @@ final class StockScanner {
         r.home();
         return;
       }
-      r.svc.guard(r.token);
-      if (!r.svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-        throw new Exception("无法从物资库返回");
+      r.back();
     }
     r.home();
   }
@@ -132,7 +130,7 @@ final class StockScanner {
           StockShelf.Page start = shelf.page(r.v.pixels, groupId, stock.items);
           if (start.top || start.rows.isEmpty() || still >= 3) break;
           r.progress(group.get(0).group + " · 逐行回到顶部");
-          scrollRow(false);
+          scrollRow(false,group.get(0).group);
           Grid earlier = settled(grid, group.get(0).group);
           still = earlier.same(grid) ? still + 1 : 0;
           grid = earlier;
@@ -142,7 +140,7 @@ final class StockScanner {
         if (coverage.previous == null || !coverage.previous.bottom) {
           if (++stalled < 4) {
             r.progress(group.get(0).group + " · 列表未移动，重试逐行滑动");
-            scrollRow(true);
+            scrollRow(true,group.get(0).group);
             continue;
           }
           r.log(group.get(0).group + " · 未确认底部，保留未读项");
@@ -237,14 +235,13 @@ final class StockScanner {
               + " next="
               + (complete ? "finish" : "scroll"));
       if (complete) break;
-      scrollRow(true);
+      scrollRow(true,group.get(0).group);
     }
   }
 
-  void scrollRow(boolean forward) throws Exception {
+  void scrollRow(boolean forward,String group) throws Exception {
     // A warehouse row is 128px high on the normalized 1280px-wide game surface.
-    r.svc.gesture(r.token, r.v.sx(800), r.v.sy(forward ? 615 : 491), r.v.sx(800), r.v.sy(forward ? 491 : 615),
-        780, false, r.v.recognizedAt);
+    r.scrollList(()->warehouse(group),()->r.drag(800,forward?615:491,800,forward?491:615,780));
     r.sleep(280);
   }
 
@@ -362,9 +359,9 @@ final class StockScanner {
       if (shelfVisible || (grid.same(new Grid(r.v.pixels)) && warehouse(group))) return;
       if (r.elapsed() < nextClose
           || !CoinDetail.titled(r.v.words(CoinDetail.PANEL), hit.name)) continue;
-      if (realWarehouse && grid.dimmed(r.v.pixels)) r.navigate(new Point(1176,540));
+      if (realWarehouse && grid.dimmed(r.v.pixels)) r.navigate(r.v.east.at(1176,540));
       else if (r.has("stockCoinDialog") || r.txt("获取途径", new Rect(354,247,532,482)) != null)
-        r.navigate(new Point(958,523));
+        r.navigate(r.v.middle.at(958,523));
       else r.back();
       nextClose = r.elapsed() + 1400;
     }
@@ -385,8 +382,9 @@ final class StockScanner {
     long start = SystemClock.uptimeMillis();
     Grid last = null;
     int stableFrames = 0;
+    ActionWindow waiting=new ActionWindow(r,22000);
     while (true) {
-      r.watch();
+      r.watch();waiting.check("库存列表停稳");
       Grid next = new Grid(r.v.pixels);
       r.v.recognized();
       boolean stable = last != null && last.same(next);

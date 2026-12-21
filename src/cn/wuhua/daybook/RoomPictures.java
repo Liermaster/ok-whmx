@@ -94,7 +94,7 @@ final class RoomPictures {
     boolean saved=false;
     try {
       JSONObject row=new JSONObject().put("local",id);
-      if (sprite) row.put("skin",skin).put("note","本机导入的小人图").put("colors",colors(img));
+      if (sprite) row.put("skin",skin).put("note","本机导入的小人图").put("colors",colors(img)).putOpt("head",SpriteHint.sample(img)).putOpt("body",SpriteHint.body(img));
       if (!dest.getParentFile().isDirectory() && !dest.getParentFile().mkdirs()) throw new IOException("创建图片目录失败");
       try(OutputStream out=new FileOutputStream(dest)) {
         if (!img.compress(Bitmap.CompressFormat.PNG,100,out)) throw new IOException("保存图片失败");

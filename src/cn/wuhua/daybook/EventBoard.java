@@ -16,7 +16,7 @@ final class EventBoard {
   // An unopened later stage must not erase the proof from an earlier one.
   // Call only after the scan transaction has closed. Never publish partial rows.
   void keepClears()throws Exception{
-    if(verifiedClears.isEmpty())return;
+    if(verifiedClears.isEmpty()||!r.scope.owns(r))return;
     EventHistory history=new EventHistory(r.store,r.p,reader.editions.get(EVENT));
     for(String name:verifiedClears)history.remember(name);
     history.save();
@@ -122,7 +122,7 @@ final class EventBoard {
     r.shot();
   }
   void back()throws Exception{
-    r.touch(v.anchored(53,31,0,0));r.sleep(1120);
+    r.touch(r.pageBack());r.sleep(1120);
   }
   MapPage waitMap(int target)throws Exception{
     // A reconnect can swallow Back and restore the exact same preparation
@@ -180,7 +180,7 @@ final class EventBoard {
   MapPage move(int t,boolean forward,boolean small)throws Exception{
     int dx=small?158:298;
     if(!forward)dx=-dx;
-    r.drag(640+dx,390,640-dx,390,small?610:535);
+    r.listDrag(()->{MapPage page=map();return page!=null&&page.valid()&&page.active==t;},640+dx,390,640-dx,390,small?610:535);
     r.sleep(1260);
     return waitMap(t);
   }
@@ -215,7 +215,12 @@ final class EventBoard {
       int x=at.x-Math.round((attempt==0?92:attempt==1?0:54)*v.unitX());
       int y=at.y+Math.round((attempt==1?0:76)*v.unitY());
       if(x<34)x=at.x;
-      r.touch(new Point(x,y));r.sleep(1120);
+      long version=v.layoutVersion;
+      r.sleep(195);snapshot();
+      MapPage stable=map();
+      if(stable==null||stable.active!=t)throw new Exception("活动地图变化，未打开关卡");
+      if(v.layoutVersion!=version||!ScreenGeometry.close(at,stable.cards.get(n),6)){p=stable;continue;}
+      r.checkedTouch(new Point(x,y));r.sleep(1120);
       for(int j=0;j<6;j++){
         snapshot();
         Prep detail=prep();
@@ -267,7 +272,8 @@ final class EventBoard {
       throw new Exception("本期活动时间待确认，旧资料已保留");
     JSONArray rows=new JSONArray();
     int quick=0,passed=0;
-    EventHistory history=new EventHistory(r.store,r.p,edition);
+    boolean owned=r.scope.owns(r);
+    EventHistory history=new EventHistory(r.store,r.p,edition,owned);
     TrialScreen marks=new TrialScreen(r);
     for(int t=0;t<TABS.length;t++){
       reader.currentTab=TABS[t];
@@ -291,7 +297,7 @@ final class EventBoard {
           history.remember(wanted);
           verifiedClears.add(wanted);
         }
-        if(history.passed(wanted))passed++;
+        if(r.scope.owns(r)?history.passed(wanted):verifiedClears.contains(wanted))passed++;
         r.log("活动 · "+history.label(wanted)+" · "+kind);
         rows.put(row);
         if(p.sweep()){
@@ -328,7 +334,8 @@ final class EventBoard {
     String result=MAP+" · "+rows.length()+" 个战斗关 · "+quick+" 个可速通 · "+passed+" 个已通过";
     String time=new java.text.SimpleDateFormat("MM/dd HH:mm",Locale.getDefault()).format(new java.util.Date());
     history.board.put("rows",rows).put("scannedAt",time);
-    history.save();
+    if(owned&&!r.scope.owns(r))throw new Exception("窗口变化，未提交活动进度");
+    if(owned)history.save();
     r.svc.check(r.token);
     update.publish(EVENT,result+"\n"+history.details());
     return result;

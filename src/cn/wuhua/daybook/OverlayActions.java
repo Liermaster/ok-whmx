@@ -6,12 +6,12 @@ import org.json.JSONObject;
 /** Only build transient execution flags on a copy of the selected profile. */
 final class OverlayActions {
   private static final String[] TRANSIENT={
-      "researchOnly","trialOnly","weeklyOnly","weeklyScan","accountOnly","inventoryOnly",
-      "eventBattle","eventOnly","readGame","browseGame","growthAction","tradeAction","favorOnly","batchRun","singleTask"
+      "winterAction","researchOnly","trialOnly","weeklyOnly","weeklyScan","accountOnly","inventoryOnly",
+      "seasonAction","approvedSeason","eventBattle","eventOnly","readGame","browseGame","growthAction","tradeAction","demoAction","favorOnly","batchRun","singleTask",Series.RUN,"seriesWashApproved","reviewTrials"
   };
 
   static boolean currentGame(JSONObject p){
-    return p.optBoolean("researchOnly")||p.optBoolean("trialOnly")||p.optBoolean("eventBattle")
+    return "journeyHere".equals(p.optString("tradeAction"))||WinterRun.mode(p.optString("winterAction"))||p.optBoolean("researchOnly")||p.optBoolean("trialOnly")||p.optBoolean("eventBattle")
         ||p.optBoolean("eventOnly")||p.optBoolean("readGame")||p.optBoolean("browseGame");
   }
 
@@ -19,11 +19,17 @@ final class OverlayActions {
     return id.equals("sign")||Arrays.asList(Store.IDS).contains(id);
   }
 
-  static JSONObject plan(Store store,JSONObject profile,String mode)throws Exception{
+  static JSONObject clean(JSONObject profile)throws Exception{
     JSONObject p=new JSONObject(profile.toString());
     for(String key:TRANSIENT)p.remove(key);
+    p.remove("approvedTrade");
+    return p;
+  }
+  static JSONObject plan(Store store,JSONObject profile,String mode)throws Exception{
+    JSONObject p=clean(profile);
     switch(mode){
       case "daily": break;
+      case "winterAuto": case "winterCurrent": case "winterPreview": p.put("winterAction",mode);break;
       case "research": p.put("researchOnly",true);break;
       case "trial": TrialProject.validate(p);p.put("trialOnly",true);break;
       case "eventBattle": EventCombat.order(p);p.put("eventBattle",true);break;
@@ -34,7 +40,10 @@ final class OverlayActions {
         p.put("weeklyOnly",true);
         p.put("weeklyScan",mode.equals("scan"));
         break;
-      case "marketRead":case "journey":p.put("tradeAction",mode);break;
+      case "showcase": case "showcaseScan": case "awakeningTrial": case "awakeningTrialScan":
+        p.put("demoAction",mode);break;
+      case "seasonRead":case "seasonStory":p.put("seasonAction",mode);break;
+      case "marketRead":case "journey":case "journeyHere":p.put("tradeAction",mode);break;
       case "growth": case "preview": case "dress": case "awaken": case "teaScan":
         p.put("growthAction",mode);
         break;

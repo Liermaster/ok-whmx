@@ -26,10 +26,17 @@ final class GrowthPlan {
   final JSONObject purchase=new JSONObject();
   int xp;
   boolean equipment;
+  final Set<String> uncertain=new LinkedHashSet<>();
+  static String[] alternatives(String requirement){
+    if(requirement.equals("任意考核素材I"))return MATERIALS[0];
+    if(requirement.equals("任意考核素材II"))return MATERIALS[1];
+    if(requirement.equals("任意考核素材III"))return MATERIALS[2];
+    throw new IllegalArgumentException("未确认任选材料等级 "+requirement);
+  }
   final Set<String> weaponMaterials=new LinkedHashSet<>();
   final List<int[]> legs=new ArrayList<>();
   void precision(String name)throws Exception{
-    JSONObject cost=d.getJSONObject("precision").optJSONObject(name);
+    JSONObject cost=GrowthProject.actorNode(d,name,60);
     if(cost==null)throw new Exception(name+" 缺少精研资料，未消耗");
     for(Iterator<String> it=cost.keys();it.hasNext();){
       String key=it.next();add(need,key,cost.getInt(key));
@@ -74,8 +81,8 @@ final class GrowthPlan {
     if(target<level||gear&&target==level)return;
     JSONArray steps=gear?d.getJSONObject("gear").getJSONObject(name).getJSONArray("steps"):d.getJSONObject("roles").optJSONArray(name);
     for(int j=0;j<limits.length;j++)if(limits[j]>=cap&&(gear?limits[j]<target:GrowthBranches.breakNeeded(limits[j],target))){
-      if(steps==null||steps.optJSONObject(j)==null)throw new Exception(name+" 缺少 "+limits[j]+" 级"+(gear?"突破":"考核")+"材料数据，未消耗");
-      JSONObject step=steps.getJSONObject(j);
+      JSONObject step=gear?steps.optJSONObject(j):GrowthProject.actorNode(d,name,limits[j]);
+      if(step==null)throw new Exception(name+" 缺少 "+limits[j]+" 级"+(gear?"突破":"考核")+"材料数据，未消耗");
       for(Iterator<String> it=step.keys();it.hasNext();){
         String item=it.next();add(need,item,step.getInt(item));
       }
@@ -184,7 +191,7 @@ final class GrowthPlan {
       for(Iterator<String> it=recipe.keys();it.hasNext();){
         String key=it.next();int cost=recipe.getInt(key)*n;
         if(key.startsWith("任意考核素材")){
-          List<String> options=new ArrayList<>(Arrays.asList(TIER3));
+          List<String> options=new ArrayList<>(Arrays.asList(alternatives(key)));
           options.sort(Comparator.comparingInt((String k)->stock.getOrDefault(k,0)-need.getOrDefault(k,0)).reversed());
           for(int j=0;j<2;j++)ingredient(options.get(j),cost);
         }else ingredient(key,cost);
@@ -193,6 +200,7 @@ final class GrowthPlan {
     }
     // Include materials reserved for recipes before sharing each box pool.
     for(String key:need.keySet())reserveBox(key);
+    blocked.keySet().removeIf(key->lack.containsKey(key)&&lack.get(key)<=0);
     Map<String,Integer> remaining=new LinkedHashMap<>(lack);
     if(trade!=null&&equipment&&p.optBoolean("growTrade")&&trade.pending()==null){
       // Only materials named in a weapon's breakthrough nodes can consume tokens.

@@ -20,7 +20,10 @@ final class TradeBook {
       id=s+"/"+key(name);
     }
   }
-  static String key(String s){return Vision.norm(GrowthPlan.normal(s));}
+  static String productName(String raw){
+    return GrowthPlan.normal(raw).replace('鱗','鳞').replace('鑽','钻').replace('條','条').replace('幣','币');
+  }
+  static String key(String s){return Vision.norm(productName(s));}
   static final Map<String,Offer> offers=new LinkedHashMap<>();
   static void add(int shelf,String list){
     for(String entry:list.split(" ")){
@@ -86,6 +89,7 @@ final class TradeBook {
   void read(int s,int n){
     if(n<0)throw new IllegalArgumentException();
     if(original(s)<0)Store.put(data,"first"+s,n);
+    data.remove("estimate"+s);
     Store.put(data,"now"+s,n);Store.put(data,"time"+s,System.currentTimeMillis());
   }
   String when(int s){return stamp(data.optLong("time"+s));}
@@ -124,19 +128,50 @@ final class TradeBook {
     return null;
   }
   JSONObject pending(){return data.optJSONObject("receipt");}
+  void refreshReceipt(int shelf,boolean verified){
+    JSONObject tx=pending();if(tx==null)return;
+    Offer o=offers.get(tx.optString("id"));
+    if(o!=null&&o.shelf==shelf)Store.put(tx,"refreshed",verified);
+  }
+  void resolveReceipt(String expected,boolean paid){
+    JSONObject tx=pending();
+    if(tx==null||!tx.optString("id").equals(expected))throw new IllegalStateException("待核对记录已变化");
+    if(offers.containsKey(expected)&&!tx.optBoolean("refreshed"))throw new IllegalStateException("请先读取兑换库存");
+    // A retired offer has no current quota or trustworthy new name. Archive
+    // the explicit user decision without converting it into a new order.
+    if(!offers.containsKey(expected)){
+      Store.put(tx,"resolved",paid?"已兑换":"未兑换");
+      Store.put(tx,"resolvedAt",System.currentTimeMillis());
+      Store.put(data,"lastRetiredReceipt",tx);
+    }
+    if(!offers.containsKey(expected)||paid&&!tx.optBoolean("growth"))plan().remove(expected);
+    data.remove("receipt");save();
+  }
   void begin(Offer o,int q,boolean growth){
     if(pending()!=null||q<1||q+(growth?plan().optInt(o.id):0)>left(o)||q>MAX||balance(o.shelf)<cost(plan(),o.shelf)+(growth?q*o.price:0)||(!growth&&plan().optInt(o.id)!=q))
       throw new IllegalStateException("库存或清单已变化");
     JSONObject t=new JSONObject();
     Store.put(t,"id",o.id);Store.put(t,"qty",q);Store.put(t,"before",balance(o.shelf));
+    Store.put(t,"name",o.name);Store.put(t,"shelf",o.shelf);
     Store.put(t,"period",epoch(o));Store.put(t,"growth",growth);Store.put(t,"left",left(o));
     Store.put(data,"receipt",t);save();
   }
-  // Only a freshly verified debit consumes the corresponding line. A crash never repeats it.
-  void finish(int actual){
+  String balanceText(int s){
+    return (data.optBoolean("estimate"+s)?"预计 ":"")+TradeProject.num(balance(s));
+  }
+  void finishQuota(Offer seen,int left){
+    JSONObject t=pending();
+    if(t==null||seen==null||seen.limit<=0||!seen.id.equals(t.optString("id"))||
+       t.optInt("period")!=epoch(seen)||left<0||left!=t.optInt("left",-1)-t.optInt("qty"))
+      throw new IllegalStateException("未确认易物所商品限购，已暂停");
+    finish(t.optInt("before")-t.optInt("qty")*seen.price,true);
+  }
+  void finish(int actual){finish(actual,false);}
+  private void finish(int actual,boolean estimate){
     JSONObject t=pending();Offer o=offers.get(t.optString("id"));int q=t.optInt("qty");
-    if(actual<0||t.optInt("before")-actual!=q*o.price)throw new IllegalStateException("扣款未核实，已暂停");
+    if(o==null||actual<0||t.optInt("before")-actual!=q*o.price)throw new IllegalStateException("扣款未核实，已暂停");
     read(o.shelf,actual);
+    if(estimate)Store.put(data,"estimate"+o.shelf,true);
     if(t.optInt("period")==epoch(o)&&o.limit>0)quota(o,t.optInt("left")-q);
     if(!t.optBoolean("growth"))plan().remove(o.id);
     data.remove("receipt");save();

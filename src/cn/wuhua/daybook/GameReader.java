@@ -14,6 +14,7 @@ final class GameReader {
       events = new HashSet<>(),
       sections = new HashSet<>(),
       mapStages = new HashSet<>();
+  int learnedNodes;
   Set<String> roster = new LinkedHashSet<>();
   String event = "", section = "", lastScene = "", lastProof = "", verifiedPhone = "";
   int rolesAdded = 0;
@@ -52,6 +53,7 @@ final class GameReader {
 
   static final class Screen {
     final List<Ocr.Word> words;
+    List<Ocr.Word> vertical=Collections.emptyList();
     String identified = "";
 
     Screen(List<Ocr.Word> w) {
@@ -268,6 +270,9 @@ final class GameReader {
     pendingTitle = observedMapTitle = "";
     pendingSlot = -1;
     Arrays.fill(priorBanners, null);
+    Arrays.fill(homeLabels,"");
+    announcedThemes.clear();seasonReport=verifiedTheme=startedAtEvent="";
+    if(r!=null)r.scope.clear();
     unidentified.clear();
     lastShelf = pendingItem = "";
     roster.clear();
@@ -282,7 +287,7 @@ final class GameReader {
       clearContext();
       epoch = r.svc.focusEpoch;
     }
-    Screen page = new Screen(new ArrayList<>(r.v.words(Runner.ALL)));
+    Screen page = r.v.analyze().event();
     if (!eventsOnly) return page;
     if (page.title().isEmpty()) supplement(page,new Rect(18,1,370,75));
     if (r.homeScreen()) {
@@ -482,7 +487,7 @@ final class GameReader {
       if (home) {
         scene = "主页";
         String nick = PhoneGate.nickname(r.v);
-        if (!store.uniqueNickname(r.p, store.profiles(), nick)) verifiedPhone = "";
+        if (!store.uniqueNickname(r.p, store.profiles(), nick)) {verifiedPhone = ""; r.scope.clear();}
         else if (confirmed("主页" + nick)) verifiedPhone = r.p.optString("phone");
         rememberBanners(f, pixels);
         event = section = "";
@@ -501,6 +506,7 @@ final class GameReader {
           sections.clear();
         }
         if (scene.isEmpty() || f.has("登录") || f.has("切换账号")) verifiedPhone = "";
+        if (f.has("登录") || f.has("切换账号"))r.scope.clear();
         lastProof = "";
       }
     }
@@ -570,7 +576,7 @@ final class GameReader {
   }
 
   String summary() {
-    return (eventsOnly ? "" : "新器者 " + rolesAdded + " 位 · ")
+    return (eventsOnly ? "" : "新器者 " + rolesAdded + " 位 · 补录材料 " + learnedNodes + " 个节点 · ")
         + (startedAtEvent.isEmpty() ? "主页入口 " + inspected + " 个" : startedAtEvent)
         + " · 已核关卡 "
         + checkedStages.size()
@@ -624,13 +630,15 @@ final class GameReader {
     Discovery.remember(store, "banners", key, record);
   }
 
-  private static boolean sideBanner(String name) {
-    return name.contains("新人入职") || name.contains("新手") || name.contains("签到");
+  static boolean sideBanner(String name) {
+    return name.contains("入职") || name.contains("入職") || name.contains("基金会") || name.contains("新手") || name.contains("签到");
   }
 
   private boolean mainOverview(Screen page) throws Exception {
     String name = page.title();
     if (!PublicUpdates.name(name) || sideBanner(name) || !EventLayout.overview(page)) return false;
+    if(!page.vertical.isEmpty())return true;
+    if (name.equals(verifiedTheme)) return true;
     if (!announcedThemes.isEmpty()) return announcedThemes.contains(name);
     if (!EventLayout.rightEntries(page).isEmpty()) {
       for (Ocr.Word w : page.words)
@@ -647,6 +655,18 @@ final class GameReader {
 
   private void registerLiveEvent(String name, Screen page) throws Exception {
     if ("开放中".equals(new GameData(store).eventStatus.get(name))) return;
+    if(name.equals(verifiedTheme)){
+      SeasonBook season=new SeasonBook(store,r.p,r);
+      if(season.live()&&name.equals(season.name())){
+        Instant observed=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+        Instant ends=Instant.ofEpochMilli(season.data.optLong("until"));
+        JSONObject record=new JSONObject().put("name",name).put("startsAt",observed.toString())
+            .put("endsAt",ends.toString()).put("source","已核对本期活动分区及游戏内时限");
+        Discovery.remember(store,"events",name,record);
+        editions.put(name,observed.toString());
+        return;
+      }
+    }
     for (Ocr.Word label : page.words) {
       if (!label.text.contains("剩余") && !label.text.contains("倒计时")
           && !label.text.matches(".*活动.余时间.*")) continue;
@@ -716,6 +736,7 @@ final class GameReader {
                   events.add(title);
                   observe(landing, r.v.pixels, false);
                   if (status.isEmpty()) pending.add(title + "开放时间");
+                  scanOverviewExtras(title);
                   new EventMaps(this).inspect(title, landing);
                   waitPage(title);
                 }
@@ -758,6 +779,28 @@ final class GameReader {
     }
   }
 
+  private Point homeReadButton(boolean notice)throws Exception{
+    if(!r.homeScreen())return null;
+    if(notice){
+      Point p=r.exact("公告",new Rect(0,590,110,710));
+      return p!=null?p:r.tpl("readHomeNotice");
+    }
+    Point p=r.exact("器者",new Rect(944,64,1087,240));
+    if(p==null)p=HomeMenu.button(r.v,"readHomeRoster");
+    return p!=null?p:r.tpl("readHomeRoster");
+  }
+
+  private Point rosterCard(String name)throws Exception{
+    Screen current=r.v.analyze().event();
+    if(!current.roster())return null;
+    Point p=null;
+    for(Ocr.Word w:current.cards())if(w.text.trim().equals(name)){
+      if(p!=null)return null;
+      p=center(w);
+    }
+    return p;
+  }
+
   Screen waitPage(String title) throws Exception {
     long until = r.elapsed() + 5500;
     do {
@@ -773,17 +816,51 @@ final class GameReader {
       Ocr.Word x = s.exact("X", 1110, 48, 1228, 139);
       if (x == null) throw new Exception("未识别公告关闭按钮");
       r.touch(center(x));
-    } else if (s.roster()) r.xy(55, 32);
+    } else if (s.roster()) r.navigate(r.pageBack());
     else throw new Exception("当前页面不能自动返回");
     waitPage("主页");
   }
 
+  private String seasonReport="",verifiedTheme="";
+  private void readSections(SeasonRun season)throws Exception{
+    seasonReport=season.scan();
+    if(season.book.data.optBoolean("verified")||season.book.data.optLong("storyTime")>0)
+      verifiedTheme=season.event;
+  }
+  private void scanOverviewExtras(String title) throws Exception {
+    if (!seasonReport.isEmpty() || Store.accountKey(r.p).isEmpty()) return;
+    SeasonRun season=new SeasonRun(r);
+    if (season.overview() && title.equals(season.screen.title()) && season.open(true)) {
+      readSections(season);
+      r.stage("检查活动更新","核对战斗关卡和掉落");
+    }
+  }
+
   String scan() throws Exception {
-    if (!r.p.optBoolean("eventOnly")) return scanPages();
+    if (!r.p.optBoolean("eventOnly")) {
+      String result=scanPages();
+      return result+(seasonReport.isEmpty()?"":" · "+seasonReport);
+    }
+    SeasonRun season=new SeasonRun(r);
+    if(!season.book.account.isEmpty()||season.book.anonymous){
+      r.stage("检查活动更新","核对主活动、商店和剧情");
+      r.watch();
+      if(season.open(true))readSections(season);
+    }
+    String core=scanBoard();
+    if(seasonReport.isEmpty()&&(!season.book.account.isEmpty()||season.book.anonymous)){
+      r.watch();
+      if(EventBoard.MAP.equals(season.screen.title()))season.back();
+      if(season.open(true))readSections(season);
+    }
+    return core+" · "+(seasonReport.isEmpty()?"商店与剧情未确认":seasonReport);
+  }
+
+  private String scanBoard() throws Exception {
     EventBoard board=new EventBoard(this);
     try (EventUpdate update = new EventUpdate(store)) {
       r.stage("检查活动更新","定位主活动和战斗地图");
-      if(board.enter(true))return board.inspect(update);
+      if((verifiedTheme.isEmpty()||EventBoard.EVENT.equals(verifiedTheme)&&!new SeasonBook(store,r.p,r).differentBoard())&&board.enter(true))return board.inspect(update);
       String result = scanPages();
       r.svc.check(r.token);
       if (checkedStages.isEmpty() || startedAtEvent.isEmpty()) return result + " · 未更新，原资料已保留";
@@ -858,6 +935,8 @@ final class GameReader {
       startedAtEvent = name;
       events.add(name);
       observe(second, r.v.pixels, false);
+      scanOverviewExtras(name);
+      if(!second.vertical.isEmpty())r.log("活动竖排入口 · "+String.join("、",second.vertical.stream().map(w->w.text).toArray(String[]::new)));
       new EventMaps(this).inspect(name, second);
       return summary();
     }
@@ -871,8 +950,9 @@ final class GameReader {
       if (notice == null) notice = r.tpl("readHomeNotice");
       if (notice == null) pending.add("活动公告入口");
       else {
-        r.touch(notice);
-        first = waitPage("活动公告");
+        if(!ViewEntry.open(r,"资料 · 活动公告",notice,550,()->homeReadButton(true),
+            ()->r.v.analyze().event().notice(),false))throw new Exception("未确认活动公告");
+        first = sample();
       }
     }
     if (first.notice()) {
@@ -909,9 +989,11 @@ final class GameReader {
       if (list == null) list = HomeMenu.button(r.v,"readHomeRoster");
       if (list == null) list = r.tpl("readHomeRoster");
       if (list == null) throw new Exception("未识别主页器者入口");
-      r.touch(list);
-      first = waitPage("器者列表");
+      if(!ViewEntry.open(r,"资料 · 器者列表",list,680,()->homeReadButton(false),
+          ()->r.v.analyze().event().roster(),false))throw new Exception("未确认器者列表");
+      first = sample();
     }
+    JSONObject growth=GrowthData.load(store);
     Set<String> attempted = new HashSet<>();
     String previous = "";
     for (int i = 0; i < 32; i++) {
@@ -922,7 +1004,7 @@ final class GameReader {
       previous = signature;
       for (Ocr.Word w : s.cards()) {
         String n = w.text.trim();
-        if (names.contains(n) || !attempted.add(n)) continue;
+        if (names.contains(n) && GrowthData.count(growth,n)>=30 || !attempted.add(n)) continue;
         Screen check = sample();
         if (!check.roster()) throw new Exception("器者列表已切换");
         Ocr.Word hit =
@@ -933,16 +1015,21 @@ final class GameReader {
                 w.box.centerX() + 16,
                 w.box.centerY() + 15);
         if (hit == null) continue;
-        r.touch(center(hit));
-        Screen d = waitPage("器者详情");
-        d = sample();
+        if(!ViewEntry.open(r,"资料 · "+n,center(hit),770,()->rosterCard(n),
+            ()->r.v.analyze().event().detail(),false)){
+          if(!r.v.analyze().event().roster())throw new Exception("器者列表已切换");
+          r.log("资料 · 未打开「"+n+"」，保留原资料");continue;
+        }
+        sample(); // Discovery requires two independently observed detail frames.
+        Screen d = sample();
         if (!d.detail()) throw new Exception("未确认器者详情");
-        r.xy(55, 32);
+        if(names.contains(n)&&n.equals(d.detailName()))learnedNodes+=GrowthData.learn(r,growth,n);
+        r.navigate(r.pageBack());
         waitPage("器者列表");
       }
       if (!sample().roster()) throw new Exception("器者列表已切换");
       r.progress("翻看器者列表 · 第 " + (i + 1) + " 页");
-      r.swipe(1090, 435, 300, 435);
+      r.listSwipe(()->new Screen(r.v.words(Runner.ALL)).roster(),1090, 435, 300, 435);
       r.sleep(330);
     }
     returnHome(sample());

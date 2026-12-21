@@ -25,6 +25,8 @@ final class EventLayout {
   }
 
   static boolean overview(GameReader.Screen s) {
+    if(!s.vertical.isEmpty())return true;
+    if(FrameAnalysis.puzzle(s)||FrameAnalysis.pass(s))return false;
     for (Ocr.Word w : s.words) {
       String n = clean(w.text);
       if (n.contains("剩余时间")
@@ -36,6 +38,8 @@ final class EventLayout {
 
   // The three illustrated entries form a column, even when the middle entry is inset.
   static List<Ocr.Word> rightEntries(GameReader.Screen s) {
+    if(!s.vertical.isEmpty())return s.vertical;
+    if(FrameAnalysis.puzzle(s)||FrameAnalysis.pass(s))return Collections.emptyList();
     List<Ocr.Word> labels = new ArrayList<>();
     for (Ocr.Word w : s.words) {
       String n = clean(w.text);

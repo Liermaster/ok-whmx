@@ -79,14 +79,14 @@ final class RecruitPicker {
         Point ok = SweepResult.enabledRed(r, r.v.match("countOk", null));
         if (ok == null) ok = SweepResult.enabledRed(r, r.v.matchLayout("duigou", new Rect(699,413,844,469)));
         if (ok == null) continue;
-        r.submit(ok);
+        r.verifiedSubmit(ok,null,r.v.middle.at(641,349),r.v.middle.at(640,291));
         r.progress("已提交 " + count + " 次征集，等候队列更新");
         r.readQueue(free - count);
         return "新增 " + count + " 个征集队列已核对";
       }
       if (adjusted != count) { adjusted = count; tries = 0; }
       if (++tries > 3) break;
-      r.navigate(new Point(count < target ? 770 : 514, 349));
+      r.checkedNavigate(r.v.middle.at(count < target ? 770 : 514,349));
       nextTap = now + 1000;
       stable = 0;
     }

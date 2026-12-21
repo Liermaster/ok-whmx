@@ -30,6 +30,17 @@ public final class DailyService extends AccessibilityService {
   volatile boolean confirming, confirmed;
   volatile long finishedUntil, focusEpoch;
   volatile long frameEpoch;
+  private volatile long verifiedRun=-1,verifiedEpoch=-1;
+  void linkProfile(long token,long epoch)throws Exception{
+    check(token);
+    if(focusEpoch!=epoch)throw new ScreenChanged();
+    verifiedEpoch=epoch;verifiedRun=token;
+  }
+  void unlinkProfile(long t){if(verifiedRun==t)verifiedRun=-1;}
+  void requireProfile(long t)throws TouchCheck.Failure{
+    if(t==verifiedRun&&verifiedEpoch!=focusEpoch)
+      throw new TouchCheck.Failure("游戏窗口已变化，原账号核对失效，请从当前画面重新启动");
+  }
   volatile boolean destroyed;
   int shotDisplay = -1, shotWindowId = -1;
   volatile boolean checkingAccount;
@@ -46,14 +57,24 @@ public final class DailyService extends AccessibilityService {
   // Re-probe the same window with backoff. New windows can be tried immediately.
   static final class WindowRetry {
     int window=-1,display=-1,misses;
-    long retryAt;
-    void reset(){window=display=-1;misses=0;retryAt=0;}
+    long retryAt, lastMiss;
+    void reset(){window=display=-1;misses=0;retryAt=lastMiss=0;}
+    // One good callback between two stalls does not make the window reliable.
+    // Keep the backoff scoped to this window until it has been stable for 12 s.
+    boolean succeeded(int d,int w,long now){
+      if(d!=display||w!=window){reset();return false;}
+      boolean recovered=retryAt!=0;
+      retryAt=0;
+      if(now-lastMiss>=12000)reset();
+      return recovered;
+    }
     boolean available(int d,int w,long now){
       return d!=display||w!=window||now>=retryAt;
     }
     void missed(int d,int w,long now){
       if(d!=display||w!=window)reset();
-      display=d;window=w;
+      if(retryAt==0&&now-lastMiss>=12000)misses=0;
+      display=d;window=w;lastMiss=now;
       retryAt=now+Math.min(30000L,1200L<<Math.min(5,misses++));
     }
   }
@@ -75,6 +96,28 @@ public final class DailyService extends AccessibilityService {
     main.post(periodic);
   }
 
+  // A system overlay need not replace the active, focused game window.
+  // Unknown windows and real foreground changes must still invalidate the proof.
+  private boolean transientOverlay(int id){
+    if(id<0||shotWindowId<0||shotDisplay<0||frameEpoch!=focusEpoch)return false;
+    try{
+      List<AccessibilityWindowInfo> windows=getWindowsOnAllDisplays().get(shotDisplay);
+      if(windows==null)return false;
+      boolean overlay=false,gameHere=false;
+      for(AccessibilityWindowInfo w:windows){
+        int type=w.getType();
+        if(w.getId()==id)overlay=type==AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            ||type==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY||type==AccessibilityWindowInfo.TYPE_SYSTEM;
+        if(w.getId()==shotWindowId&&type==AccessibilityWindowInfo.TYPE_APPLICATION&&w.isActive()&&w.isFocused()){
+          AccessibilityNodeInfo root=w.getRoot();
+          Rect bounds=new Rect();w.getBoundsInScreen(bounds);
+          gameHere=root!=null&&game.equals(String.valueOf(root.getPackageName()))&&bounds.equals(shotWindow);
+        }
+      }
+      return overlay&&gameHere;
+    }catch(RuntimeException ignored){return false;}
+  }
+
   @Override
   public void onAccessibilityEvent(AccessibilityEvent e) {
     if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -82,7 +125,11 @@ public final class DailyService extends AccessibilityService {
       String pkg = e.getPackageName().toString();
       if (!pkg.equals(getPackageName())
           || !String.valueOf(e.getClassName()).startsWith("android.widget.")) {
-        if (active && foreground.equals(game) && !pkg.equals(game)) focusEpoch++;
+        if (active && foreground.equals(game) && !pkg.equals(game)) {
+          if(transientOverlay(e.getWindowId())){scheduleHud();return;}
+          focusEpoch++;
+          android.util.Log.i("DAYBOOK_TIMING","game lost foreground, window="+e.getWindowId());
+        }
         foreground = pkg;
       }
     }
@@ -121,6 +168,8 @@ public final class DailyService extends AccessibilityService {
 
   private synchronized boolean startQueue(List<JSONObject> profiles, boolean batch) {
     if (active || profiles.isEmpty()) return false;
+    Store snapshot=new Store(this);snapshot.profiles();
+    if(snapshot.profilesDb.locked())return false;
     JSONObject p = profiles.get(0);
     batchSize = batch ? profiles.size() : 0;
     batchIndex = 1;
@@ -140,28 +189,37 @@ public final class DailyService extends AccessibilityService {
     worker.execute(
         () -> {
           String end = "执行完成", message = "";
-          int finished = 0, review = 0;
-          try {
+          int finished=0,review=0;
+          boolean entered=false;
+          try (Ocr.Batch sessions=new Ocr.Batch()) {
             for (JSONObject profile : profiles) {
               check(token);
+              if(batch&&new DailyProgress(snapshot,profile).finished(profile)){
+                finished++;
+                Store.log(this,"续跑 · "+Phones.mask(profile.optString("phone"))+" 已完成，跳过本账号");
+                continue;
+              }
               String previousGame = game;
               runningProfile = profile;
               game = profile.optString("pkg");
               batchIndex = finished + 1;
               if (batch) {
+                profile=OverlayActions.clean(profile);
+                runningProfile=profile;
                 Store.put(profile, "batchRun", true);
                 String number = Phones.mask(profile.optString("phone"));
                 Store.log(this, batchPosition() + number + " · 开始核对");
                 status(token, "核对当前账号", "等待游戏窗口");
-                if (!previousGame.equals(game) || finished == 0 && !inGame() && profile.optBoolean("launch", true)) {
+                if (!previousGame.equals(game) || !entered && !inGame() && profile.optBoolean("launch", true)) {
                   Intent open = getPackageManager().getLaunchIntentForPackage(game);
                   if (open == null) throw new Exception("未安装此账号的游戏");
                   check(token);
                   startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 }
               }
+              entered=true;
               Runner runner = new Runner(this, profile, token);
-              runner.run();
+              runner.run(sessions);
               check(token);
               end = runner.endTitle;
               message = runner.endDetail;
@@ -172,6 +230,7 @@ public final class DailyService extends AccessibilityService {
               }
             }
             if (batch) {
+              if(review==0)DailyProgress.finishBatch(snapshot,profiles);
               end = review == 0 ? "多账号日常完成" : "多账号日常结束 · 有项目待复核";
               message = "已执行 " + finished + " 个账号，" + review + " 个有项目待复核";
               Store.log(this, end + " · " + message);
@@ -209,6 +268,7 @@ public final class DailyService extends AccessibilityService {
 
   void check(long t) throws Exception {
     if (generation.get() != t || Thread.currentThread().isInterrupted()) throw new Exception("已停止");
+    requireProfile(t);
   }
 
   static final class GameWindow {
@@ -299,6 +359,15 @@ public final class DailyService extends AccessibilityService {
     return window(game) != null;
   }
 
+  void checkedBack(long token)throws Exception{
+    guard(token);
+    GameWindow source=inputWindow();
+    if(source==null||source.display!=shotDisplay||source.id!=shotWindowId||
+        !source.bounds.equals(shotWindow)||frameEpoch!=focusEpoch)throw new ScreenChanged();
+    check(token);
+    if(!performGlobalAction(GLOBAL_ACTION_BACK))throw new Exception("系统返回未就绪，未继续操作");
+  }
+
   void backForAccount(long token) throws Exception {
     guard(token);
     GameWindow source = inputWindow();
@@ -348,7 +417,7 @@ public final class DailyService extends AccessibilityService {
     if (p == null) {
       Store s = new Store(this);
       JSONArray profiles = s.profiles();
-      p = profiles.optJSONObject(s.selected(profiles));
+      p = s.profilesDb.locked()?null:profiles.optJSONObject(s.selected(profiles));
     }
     GameWindow target = p == null ? null : window(p.optString("pkg"));
     if (target == null) {
@@ -387,17 +456,22 @@ public final class DailyService extends AccessibilityService {
     guard(t);
   }
 
+  static void windowBudget(long waited)throws TouchCheck.Failure{
+    if(waited>=35000)throw new TouchCheck.Failure("35 秒内未找回游戏窗口，已停止操作");
+  }
   void guard(long t) throws Exception {
     check(t);
     if (inGame()) return;
     String oldHeading = heading, oldDetail = detail;
     status(t, "已暂停", "等待返回游戏");
+    long start=SystemClock.elapsedRealtime();
     try {
       while (!inGame()) {
         check(t);
-        pause(t, 180);
+        windowBudget(SystemClock.elapsedRealtime()-start);
+        pause(t, 160);
       }
-      focusEpoch++;
+      focusEpoch++;check(t);
     } finally {
       status(t, oldHeading, oldDetail);
     }
@@ -422,8 +496,12 @@ public final class DailyService extends AccessibilityService {
 
   Bitmap screenshot(long t, boolean trackingCat) throws Exception {
     guard(t);
+    long started=SystemClock.elapsedRealtime();
     while (true) {
       guard(t);
+      if(hud.reviewing())started=SystemClock.elapsedRealtime();
+      if(SystemClock.elapsedRealtime()-started>=35000)
+        throw new TouchCheck.Failure("35 秒内未取得可用游戏画面，已停止点击");
       if(hud.reviewing()){pause(t,95);continue;}
       GameWindow win = inputWindow();
       if (win == null) { sleepForCapture(t); continue; }
@@ -469,8 +547,8 @@ public final class DailyService extends AccessibilityService {
           sleepForCapture(t);
         }
         if(b!=null){
-          if(windowRetry.misses>0)Store.log(this,"已恢复游戏窗口取图");
-          windowRetry.reset();
+          if(windowRetry.succeeded(win.display,win.id,SystemClock.uptimeMillis())&&windowRetry.misses<=1)
+            Store.log(this,"已恢复游戏窗口取图");
           if(!lookingForCats)main.post(hud::windowFrame);
         }
       }
@@ -529,6 +607,10 @@ public final class DailyService extends AccessibilityService {
         sleepForCapture(t);
         continue;
       }
+      if(checkingAccount){
+        Bitmap aligned=alignLoginWindow(gameFrame,crop,size);
+        if(aligned!=gameFrame){gameFrame.recycle();gameFrame=aligned;}
+      }
       shotWindow.set(win.bounds);
       shotCrop.set(crop);
       shotDisplay = win.display;
@@ -539,6 +621,29 @@ public final class DailyService extends AccessibilityService {
   }
 
   // Display captures may be lower resolution than the coordinates Android uses for input.
+  // A modal SDK activity can be returned as a separate wrap-content window.
+  // Preserve its actual display position without reading the underlying game
+  // or other windows. shotWindow still restricts gestures to the original bounds.
+  static Bitmap alignLoginWindow(Bitmap frame,Rect crop,Point display){
+    if(display.x<=display.y||crop.width()!=frame.getWidth()||crop.height()!=frame.getHeight()
+        ||crop.left<0||crop.top<0||crop.right>display.x||crop.bottom>display.y)return frame;
+    float unit=Math.min(display.x/1280f,display.y/720f);
+    if(Math.abs(crop.centerX()-display.x/2)>9*unit||Math.abs(crop.centerY()-display.y/2)>12*unit
+        ||Math.abs(crop.width()-635*unit)>24*unit||Math.abs(crop.height()-411*unit)>24*unit)return frame;
+    int white=0;
+    for(int x:new int[]{4,96})for(int y=15;y<=85;y+=10){
+      int c=frame.getPixel(frame.getWidth()*x/100,frame.getHeight()*y/100);
+      if((c>>16&255)>235&&(c>>8&255)>235&&(c&255)>235)white++;
+    }
+    if(white<13)return frame;
+    Bitmap surface=Bitmap.createBitmap(display.x,display.y,Bitmap.Config.ARGB_8888);
+    Canvas canvas=new Canvas(surface);
+    canvas.drawColor(0xff505050);
+    canvas.drawBitmap(frame,null,crop,null);
+    crop.set(0,0,display.x,display.y);
+    return surface;
+  }
+
   static Bitmap gameFrame(Bitmap frame, Rect crop, Point display) {
     if (display.x <= 0 || display.y <= 0) return null;
     float sx = (float) frame.getWidth() / display.x, sy = (float) frame.getHeight() / display.y;
@@ -563,6 +668,18 @@ public final class DailyService extends AccessibilityService {
     CaptureFailure(int n) {
       super("无法读取游戏画面（系统代码 " + n + "）");
       code = n;
+    }
+  }
+
+  // Check Stop during system callbacks, not just when their full timeout expires.
+  <T> T awaitCallback(long token,CompletableFuture<T> future,long budget)throws Exception{
+    long start=SystemClock.elapsedRealtime();
+    while(true){
+      check(token);
+      long left=budget-(SystemClock.elapsedRealtime()-start);
+      if(left<=0)throw new TimeoutException("系统回执等待超时");
+      try{return future.get(Math.min(80,left),TimeUnit.MILLISECONDS);}
+      catch(TimeoutException pending){check(token);}
     }
   }
 
@@ -611,7 +728,7 @@ public final class DailyService extends AccessibilityService {
       else hud.prepareDisplay(capture);
     });
     try {
-      Bitmap b = result.get(extra ? 190 : direct ? 1250 : 5200, TimeUnit.MILLISECONDS);
+      Bitmap b = awaitCallback(t,result,extra?190:direct?1250:5200);
       frameUptime = captured.get();
       return b;
     } finally {
@@ -619,10 +736,45 @@ public final class DailyService extends AccessibilityService {
     }
   }
 
-  static final class ScreenChanged extends Exception {
-    ScreenChanged() {
-      super("游戏窗口已切换，原点击已取消");
+  static class ScreenChanged extends Exception {
+    ScreenChanged(){this("游戏窗口已切换，原点击已取消");}
+    ScreenChanged(String reason){super(reason);}
+  }
+
+  // Cover the complete line segment, including a narrow overlay between
+  // the old endpoint/midpoint probes. Clip X and Y over the same parameter.
+  static boolean intersectsPath(Rect box,int x,int y,int endX,int endY){
+    if(box.isEmpty())return false;
+    double lo=0,hi=1;
+    for(int axis=0;axis<2;axis++){
+      int p=axis==0?x:y,delta=(axis==0?endX:endY)-p;
+      int left=axis==0?box.left:box.top,right=axis==0?box.right:box.bottom;
+      if(delta==0){if(p<left||p>=right)return false;continue;}
+      double a=(left-p)/(double)delta,b=(right-p)/(double)delta;
+      lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+      if(hi<lo)return false;
     }
+    return true;
+  }
+  private boolean obscured(GameWindow source,int x,int y,int endX,int endY){
+    List<AccessibilityWindowInfo> windows=getWindowsOnAllDisplays().get(source.display);
+    if(windows==null)return true;
+    Rect area=new Rect();
+    for(AccessibilityWindowInfo item:windows){
+      if(item.getId()==source.id||item.getLayer()<=source.layer)continue;
+      int type=item.getType();
+      if(type!=AccessibilityWindowInfo.TYPE_APPLICATION&&type!=AccessibilityWindowInfo.TYPE_INPUT_METHOD
+          &&type!=AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+          &&type!=AccessibilityWindowInfo.TYPE_SYSTEM&&type!=AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER)continue;
+      if(type==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY){
+        if(hud.ownWindow(item.getId()))continue;
+        AccessibilityNodeInfo n=item.getRoot();
+        if(n!=null&&getPackageName().contentEquals(String.valueOf(n.getPackageName())))continue;
+      }
+      item.getBoundsInScreen(area);
+      if(intersectsPath(area,x,y,endX,endY))return true;
+    }
+    return false;
   }
 
   boolean gesture(
@@ -635,7 +787,21 @@ public final class DailyService extends AccessibilityService {
       boolean moving,
       long recognized)
       throws Exception {
-    long decision = SystemClock.uptimeMillis();
+    return gesture(t,x,y,endX,endY,duration,moving,recognized,CatTrack.MOVING);
+  }
+
+  static final class Delivery {
+    boolean issued,closed;
+    synchronized void close(){closed=true;}
+    synchronized boolean unsent(){return !issued;}
+  }
+  boolean gesture(long t,float x,float y,float endX,float endY,int duration,
+      boolean moving,long recognized,int trackingBudget)throws Exception{
+    return gesture(t,x,y,endX,endY,duration,moving,recognized,trackingBudget,new Delivery());
+  }
+  boolean gesture(long t,float x,float y,float endX,float endY,int duration,
+      boolean moving,long recognized,int trackingBudget,Delivery delivery)throws Exception{
+    long decision = SystemClock.uptimeMillis(),observed=frameUptime,verified=frameEpoch;
     guard(t);
     CompletableFuture<Boolean> f = new CompletableFuture<>();
     boolean[] expired = {false};
@@ -643,12 +809,15 @@ public final class DailyService extends AccessibilityService {
         () -> {
           if (f.isDone()) return;
           GameWindow current = inputWindow();
-          if (t != generation.get()
+          if (t != generation.get() || observed!=frameUptime || verified!=focusEpoch
+              || t==verifiedRun&&verifiedEpoch!=focusEpoch
               || current == null
               || current.display != shotDisplay
               || current.id != shotWindowId
               || !current.bounds.equals(shotWindow)
-              || frameEpoch != focusEpoch) {
+              || !current.bounds.contains((int)x,(int)y)
+              || !current.bounds.contains((int)endX,(int)endY)
+              || frameEpoch != focusEpoch || obscured(current,(int)x,(int)y,(int)endX,(int)endY)) {
             f.complete(false);
             return;
           }
@@ -663,7 +832,7 @@ public final class DailyService extends AccessibilityService {
                   .addStroke(stroke)
                   .build();
           long sent = SystemClock.uptimeMillis();
-          if (moving && sent - frameUptime >= 190) {
+          if (moving && !CatTrack.current(sent-observed,trackingBudget)) {
             expired[0] = true;
             f.complete(false);
             return;
@@ -686,7 +855,11 @@ public final class DailyService extends AccessibilityService {
                   + moving
                   + " extraFrame="
                   + pairedFrame);
-          if (!dispatchGesture(
+          if(sent<observed||!moving&&sent-observed>650){f.complete(false);return;}
+          synchronized(delivery){
+            if(delivery.closed||f.isDone()||t!=generation.get())return;
+            delivery.issued=true;
+            if (!dispatchGesture(
               g,
               new GestureResultCallback() {
                 public void onCompleted(GestureDescription d) {
@@ -697,25 +870,33 @@ public final class DailyService extends AccessibilityService {
                   f.complete(false);
                 }
               },
-              main)) f.complete(false);
+              main)){
+              delivery.issued=false;
+              f.complete(false);
+            }
+          }
         };
     main.post(
         () -> {
+          if(f.isDone()||t!=generation.get())return;
           if (hud.overlaps(x, y, endX, endY)) {
             hud.cover(true);
             RunOverlay.afterLayout(dispatch);
           } else dispatch.run();
         });
     try {
-      if (!f.get(4, TimeUnit.SECONDS)) {
+      if (!awaitCallback(t,f,4000)) {
         if (expired[0]) return false;
-        guard(t);
-        throw new ScreenChanged();
+        check(t);
+        if(verified!=focusEpoch||!inGame())throw new TouchCheck.Failure("提交时游戏窗口已切换，请重新核对");
+        if(delivery.unsent())throw new FrameGuard.NotSent();
+        throw new ScreenChanged("手势已发出但回执中断，未重复操作");
       }
       return true;
     } catch (TimeoutException e) {
       throw new TimeoutException("游戏操作响应超时，请查看当前画面和执行记录");
     } finally {
+      delivery.close();
       f.cancel(false);
       main.post(() -> hud.cover(false));
     }

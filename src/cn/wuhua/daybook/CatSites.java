@@ -143,10 +143,14 @@ final class CatSites {
 
   // Both left-cabinet poses show a burgundy ear near the upper left of the head.
   // Find that color in the shelf band, then verify the whole pose at that scale.
-  Point shelfCat(int[] pixels, Point reject) {
+  Point shelfCat(int[] pixels, Point reject) {return shelfCat(pixels,reject,1f);}
+
+  Point shelfCat(int[] pixels, Point reject,float ratio) {
     if (shelf==null) return null;
     Point shaded=shelf.locate(pixels,reject,false);
     if(shaded!=null)return shaded;
+    Point glass=GlassCabinet.locate(pixels,reject,ratio);
+    if(glass!=null)return glass;
     for (int y=52; y<420; y++) for (int x=0; x<WIDTH; x++) {
       int c=pixels[y*WIDTH+x], red=c>>16&255, green=c>>8&255, blue=c&255;
       if (red<62 || red>200 || red-green<24 || blue-green<2 || red-blue<8) continue;

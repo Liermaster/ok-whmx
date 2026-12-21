@@ -99,7 +99,8 @@ final class CatLookout {
       if (bubble != null) {
         r.v.recognized();
         r.progress("清理挡住猫位的好感气泡");
-        r.touch(bubble);
+        r.navigate(bubble);
+        if(r.navigationDeferred){nextCheck=now+200;return true;}
         lastBubble = bubble;
         avoidUntil = now + 1100;
         heartTaps++;
@@ -148,7 +149,16 @@ final class CatLookout {
         : Math.max(-320, Math.min(320, goal-mark.x));
     int track = adjustments++ % 2 == 0 ? 138 : 160;
     r.progress("扫过房间并对准守候视角");
-    r.drag(645,track,645+delta,track,390);
+    try{
+      r.drag(645,track,645+delta,track,390);
+    }catch(FrameGuard.SlideBusy|FrameGuard.NotSent busy){
+      if(busy instanceof FrameGuard.NotSent){
+        r.watch();
+        if(CompanyDoors.title(r,hall?2:0)==null)throw busy;
+      }
+      nextCheck=SystemClock.uptimeMillis()+300;
+      return true;
+    }
     finder.resetView();
     nextHeart = 0;
     avoidUntil = 0;

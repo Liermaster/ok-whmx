@@ -67,6 +67,10 @@ final class CatFace {
   }
 
   Point locate(int[] pixels, Point reject) {
+    return locate(pixels,reject,1f);
+  }
+
+  Point locate(int[] pixels, Point reject, float ratio) {
     Point airborne = jumping.locate(pixels, reject);
     if (airborne != null) return airborne;
     // After display scaling, the two eye whites can line up in just one scanline.
@@ -90,7 +94,9 @@ final class CatFace {
               int tapX = cx + dir * Math.round(pose.tapDx * scale);
               if (reject != null && Math.abs(tapX - reject.x) < 20 && Math.abs(y - reject.y) < 17)
                 continue;
-              if (matches(pose, pixels, cx, y, dir, scale)) return new Point(tapX, y);
+              if(tapX<0||tapX>=WIDTH)continue;
+              if (matches(pose,pixels,cx,y,dir,scale,ratio) ||
+                  ratio!=1f && matches(pose,pixels,cx,y,dir,scale,1f)) return new Point(tapX,y);
             }
           }
         }
@@ -101,11 +107,11 @@ final class CatFace {
     return null;
   }
 
-  private boolean matches(Pose pose, int[] pixels, int cx, int y, int direction, float scale) {
+  private boolean matches(Pose pose, int[] pixels, int cx, int y, int direction, float scale,float ratio) {
     // White pairs are common in room signs and costumes. Require the red inner ear on the
     // same side as the broad cheek before measuring the masked face against this frame.
     int earX = cx + direction * Math.round(pose.earDx * scale);
-    int earY = y + Math.round(pose.earDy * scale);
+    int earY = y + Math.round(pose.earDy * scale * ratio);
     if (!red(pixels, earX, earY) && !red(pixels, earX, earY - 3)
         && !red(pixels, earX, earY + 3) && !red(pixels, earX + direction * 3, earY - 3))
       return false;
@@ -116,7 +122,7 @@ final class CatFace {
       float adjusted = scale + ds / (steps * pose.eyeSpacing);
       for (int dy = -3; dy <= 3; dy++)
         for (int dx = -1; dx <= 1; dx++)
-          if (score(pose, pixels, cx + dx, y + dy, direction * adjusted, adjusted) >= .89) return true;
+          if (score(pose, pixels, cx + dx, y + dy, direction * adjusted, adjusted * ratio) >= .89) return true;
     }
     return false;
   }

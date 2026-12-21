@@ -28,7 +28,7 @@ final class TrialFormation {
     if(s.activeField()!=wanted)throw new Exception("未确认选中场域 · "+name);
     // Enabling doesn't dismiss the dialog. The same spot now disables it.
     if(s.has("enable")){
-      r.touch(s.pos(640,552));
+      r.checkedTouch(s.button("enable",640,552,640,360));
       for(int i=0;i<8;i++){
         r.sleep(450);r.shot();
         if(s.has("disable")&&s.activeField()==wanted)break;

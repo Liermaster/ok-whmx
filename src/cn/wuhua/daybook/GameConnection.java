@@ -5,12 +5,17 @@ import android.os.SystemClock;
 
 /** Owns the network overlay for an entire run, before any task sees the frame. */
 final class GameConnection {
+  private static final int RETRY_LIMIT=8;
+  private static final long OUTAGE_LIMIT=90_000,PAUSE_LIMIT=180_000;
   private long since=-1, paused, nextRetry;
+  private final java.util.function.LongSupplier clock;
+  GameConnection(){this(SystemClock::elapsedRealtime);}
+  GameConnection(java.util.function.LongSupplier clock){this.clock=clock;}
   private int retries,clear;
   int recoveries;
 
   long elapsed(){
-    return (since<0?SystemClock.elapsedRealtime():since)-paused;
+    return (since<0?clock.getAsLong():since)-paused;
   }
 
   // The hourglass and its caption sit on a dark strip anchored to the bottom.
@@ -61,26 +66,37 @@ final class GameConnection {
 
   boolean hold(Runner r)throws Exception{
     Point retry=retry(r);
-    if(retry==null && !loading(r)){
+    return observe(r,retry,retry!=null||loading(r));
+  }
+
+  boolean observe(Runner r,Point retry,boolean blocked)throws Exception{
+    r.svc.check(r.token);
+    // The normal task clock intentionally stops during an outage. Never
+    // use it to bound the outage itself or a sequence of short outages.
+    long now=clock.getAsLong();
+    if(since>=0&&(now-since>=OUTAGE_LIMIT||paused+now-since>=PAUSE_LIMIT))
+      throw new TouchCheck.Failure("网络长时间未恢复，重连已停止，请检查连接后重新启动");
+    if(!blocked){
       if(since<0)return false;
       if(++clear<2){r.sleep(420);return true;}
-      paused+=SystemClock.elapsedRealtime()-since;
+      paused+=now-since;
       since=-1;nextRetry=0;recoveries++;
       r.log("网络已恢复 · 重新核对当前页面");
       return false;
     }
-    long now=SystemClock.elapsedRealtime();
     if(since<0){
       since=now;retries=0;
       r.log("网络波动 · "+r.stageTitle+"，暂停操作等待恢复");
     }
     clear=0;
-    if(retry!=null && now>=nextRetry){
-      if(SweepResult.tapNavigation(r,retry))retries++;
+    if(retry!=null&&retries<RETRY_LIMIT&&now>=nextRetry){
+      retries++;
+      SweepResult.tapNavigation(r,retry);
       nextRetry=now+Math.min(12000,2500+retries*1000);
     }
-    r.progress(retry==null?"正在建立通讯连接 · 等待恢复":"网络重连中 · 已重试 "+retries+" 次");
-    r.sleep(now-since<12000?660:1800);
+    r.progress(retries>=RETRY_LIMIT?"已停止重复重连，等待网络恢复":
+        retry==null?"正在建立通讯连接 · 等待恢复":"网络重连中 · 已尝试 "+retries+" 次");
+    r.sleep(Math.min(now-since<12000?660:1800,Math.min(OUTAGE_LIMIT,PAUSE_LIMIT-paused)-(now-since)));
     return true;
   }
 }

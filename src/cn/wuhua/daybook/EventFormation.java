@@ -41,15 +41,6 @@ final class EventFormation {
     return Color.red(c)-Color.green(c)>40?n:-1;
   }
 
-  int waitList()throws Exception{
-    for(int i=0;i<9;i++){
-      r.sleep(i==0?780:400);r.shot();
-      int n=count();
-      if(n>=0)return n;
-    }
-    throw new Exception("未确认活动快速编队页，未提交队伍");
-  }
-
   boolean cyan(int x,int y){
     int c=v.pixels[y*1280+x];
     return Color.green(c)>149&&Color.blue(c)>150&&Color.green(c)-Color.red(c)>50;
@@ -143,7 +134,7 @@ final class EventFormation {
   boolean scroll(boolean forward,int n)throws Exception{
     int[] old=sample();
     Point a=v.anchored(1146,394,640,360),b=v.anchored(655,394,640,360);
-    r.drag(forward?a.x:b.x,a.y,forward?b.x:a.x,b.y,925);
+    r.listDrag(()->count()==n,forward?a.x:b.x,a.y,forward?b.x:a.x,b.y,925);
     r.sleep(960);r.shot();
     int[] previous=sample();
     for(int i=0;i<8;i++){
@@ -191,9 +182,10 @@ final class EventFormation {
   void arrange()throws Exception{
     Point entry=entry();
     if(entry==null)throw new Exception("未确认快速编队按钮，未开战");
-    r.navigate(entry);
-    selectAll(waitList());
-    r.submit(v.anchored(1188,690,640,720));
+    if(!ViewEntry.open(r,"活动快速编队",entry,780,this::entry,()->count()>=0,false,9,400))
+      throw new Exception("未能打开活动快速编队，未开战");
+    selectAll(count());
+    r.verifiedSubmit(v.anchored(1188,690,640,720),null,v.anchored(602,689,640,720));
     r.sleep(1050);
   }
 }

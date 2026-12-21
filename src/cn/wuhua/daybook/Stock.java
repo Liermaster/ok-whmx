@@ -17,6 +17,10 @@ final class Stock {
     final String name, group, file, type;
     final int rank;
 
+    Item(String text) {
+      name=text;type="培养与结算";group=type;rank=Integer.MAX_VALUE;file="";
+    }
+
     Item(JSONArray a, int i) throws JSONException {
       group = a.getString(0);
       name = a.getString(1);
@@ -85,22 +89,25 @@ final class Stock {
   synchronized void record(
       Set<String> attempted, Map<String, String> seen, long time, Set<String> absent)
       throws Exception {
-    JSONObject rows = records();
-    for (String name : attempted) {
-      JSONObject row = rows.optJSONObject(name);
-      if (row == null) row = new JSONObject();
-      String quantity = quantity(seen.get(name));
-      if (!quantity.isEmpty()) {
-        row.put("value", quantity);
-        row.put("observed", time);
-        row.put("absent", absent.contains(name));
+    synchronized(MaterialLedger.class){
+      JSONObject rows = records();
+      for (String name : attempted) {
+        JSONObject row = rows.optJSONObject(name);
+        if (row == null) row = new JSONObject();
+        String quantity = quantity(seen.get(name));
+        if (!quantity.isEmpty()) {
+          MaterialLedger.clear(row);
+          row.put("value", quantity);
+          row.put("observed", time);
+          row.put("absent", absent.contains(name));
+        }
+        row.put("confirmed", !quantity.isEmpty());
+        row.put("attempted", time);
+        rows.put(name, row);
       }
-      row.put("confirmed", !quantity.isEmpty());
-      row.put("attempted", time);
-      rows.put(name, row);
+      if (!db.edit().putString("records/" + key, rows.toString()).putLong("lastScan/" + key, time).commit())
+        throw new java.io.IOException("库存记录保存失败");
     }
-    if (!db.edit().putString("records/" + key, rows.toString()).putLong("lastScan/" + key, time).commit())
-      throw new java.io.IOException("库存记录保存失败");
   }
 
   static String quantity(String raw) {

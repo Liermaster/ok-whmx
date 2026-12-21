@@ -27,7 +27,7 @@ final class TaskRewards {
   private static Point tabButton(Runner r, boolean weekly) throws Exception {
     Rect area = weekly ? WEEKLY : DAILY;
     Point point = r.tpl(weekly ? "weekTab" : "tasksDaily");
-    if (point == null && weekly) point = r.v.match("zhouchangrenwu", area);
+    if (point == null && weekly) point = r.v.matchLayout("zhouchangrenwu",area);
     return point != null ? point : r.txt(weekly ? "周常任务" : "日常任务", area);
   }
 
@@ -92,7 +92,7 @@ final class TaskRewards {
       if (r.rewardVisible()) { r.dismissReward(); return null; }
       if (!onPage(r)) return profileExit(r);
       for (String icon : Arrays.asList("profileHome", "stockHome", "zhuye", "zhuye1", "zhuye2")) {
-        Point home = r.v.match(icon, HOME_ICON);
+        Point home = r.v.matchLayout(icon, HOME_ICON);
         if (home != null) return home;
       }
       return r.tpl("readEventBack");
@@ -123,7 +123,7 @@ final class TaskRewards {
     int consecutive=0;
     for (int y=266; y<718; y+=4) {
       int lit=0;
-      for (int x=1100; x<1235; x+=4) if (teal(r.v.pixels[y*1280+x])) lit++;
+      for (int x=1100; x<1235; x+=4) if (teal(r.v.east.pixel(x,y))) lit++;
       consecutive=lit>=22 ? consecutive+1 : 0;
       if (consecutive>=3) return true;
     }
@@ -132,10 +132,21 @@ final class TaskRewards {
 
   // An inactive milestone has either a question mark or a claimed stamp.
   // Inspect each visible card before dismissing a list of unfinished tasks.
-  private boolean noRewards() throws Exception {
-    if (r.v.matchLayout("taskProgressArrow", ARROWS) == null) return false;
+  private boolean noRewards(boolean onWeeklyBoard) throws Exception {
+    if (r.v.matchLayout("taskProgressArrow", ARROWS) == null) {
+      // Fully claimed lists contain only grey receipts, no progress arrows.
+      if (!onWeeklyBoard) return false;
+      int first=-1,last=-1;
+      for(Ocr.Word word:r.v.words(Runner.ALL)){
+        int x=word.box.centerX(),y=word.box.centerY();
+        if(!r.v.layoutArea(ROW_BUTTONS).contains(x,y)||!Vision.norm(word.text).equals("已领取"))continue;
+        if(first<0)first=y;
+        last=y;
+      }
+      if(first<0||Math.abs(last-first)<60)return false;
+    }
     for (int left : new int[]{326,571,817,1062}) {
-      Rect header = new Rect(left,70,Math.min(1260,left+223),166);
+      Rect header = r.v.anchored(new Rect(left,70,Math.min(1260,left+223),166),1280,0);
       if (r.v.match("taskLockedQuestion",header)==null
           && r.v.match("taskLockedSmall",header)==null
           && r.v.match("taskCardClaimed",header)==null) return false;
@@ -146,7 +157,8 @@ final class TaskRewards {
   private Point otherTab() throws Exception {
     if (graphicTab(r) >= 0) {
       Rect target=weekly ? WEEKLY : DAILY;
-      return new Point(target.centerX(),target.centerY());
+      Point live=tabButton(r,weekly);
+      return live!=null?live:r.v.west.at(target.centerX(),target.centerY());
     }
     return onPage(r) ? tabButton(r,weekly) : entry();
   }
@@ -158,14 +170,20 @@ final class TaskRewards {
     r.openPage(tab+"任务",this::otherTab,this::active);
   }
 
-  String collect() throws Exception {
+  String collect() throws Exception {return collect(false);}
+
+  // Weekly execution is already on the verified tab. Never navigate away from
+  // a changed screen or repeat a submission without a receipt.
+  String collect(boolean onWeeklyBoard) throws Exception {
+    if(onWeeklyBoard&&!weekly)throw new IllegalStateException("需要周常任务页");
     boolean submitted=false, bulk=false, receivedRow=false;
     int clear=0, unclear=0;
     while (true) {
       r.watch();
       if (r.rewardVisible()) {
+        r.progress("收起"+tab+"奖励，核对领取结果");
         r.dismissReward();
-        if (submitted && bulk) return "奖励已领取";
+        if (submitted && bulk && !onWeeklyBoard) return "奖励已领取";
         if (submitted) receivedRow=true;
         submitted=false;
         clear=unclear=0;
@@ -176,6 +194,9 @@ final class TaskRewards {
         if (submitted) {
           if (++unclear>=12) throw new Exception(tab+"领取已提交，未确认结算");
           r.sleep(200);
+        } else if (onWeeklyBoard) {
+          if (++unclear>=8) throw new Exception("周常领取时任务页已变化");
+          r.sleep(220);
         } else if (!onPage(r)) {
           r.openPage("任务", this::entry, () -> onPage(r) ? new Point() : null);
         } else {
@@ -183,7 +204,7 @@ final class TaskRewards {
         }
         continue;
       }
-      if (completed() != null) return receivedRow ? "奖励已领取" : "跳过 · 所有奖励已领取";
+      if (completed() != null) return receivedRow||submitted&&onWeeklyBoard ? "奖励已领取" : "跳过 · 所有奖励已领取";
       if (r.first(BAR,"全部已领取","无可领取","暂无可领","没有可领取")!=null)
         return receivedRow ? "奖励已领取" : "跳过 · 当前没有可领取奖励";
 
@@ -198,16 +219,18 @@ final class TaskRewards {
       if (green(button)) {
         clear=0;
         if (!submitted) {
+          r.progress(all?"领取"+tab+"全部奖励":"领取"+tab+"单项奖励");
           r.submit(button);
           submitted=true;
           bulk=all;
           unclear=0;
           r.progress("等待"+tab+"奖励结算");
         }
-      } else if (!rowBand && noRewards()) {
+      } else if (!rowBand && noRewards(onWeeklyBoard)) {
         if (++clear>=3) return receivedRow ? "奖励已领取" : "跳过 · "+tab+"当前没有可领取奖励";
       } else clear=0;
 
+      if (onWeeklyBoard&&!submitted&&unclear>=13) return receivedRow?"已确认领奖，剩余奖励状态待核对":"未能确认可领取的周常奖励，未点击";
       if (++unclear>=14) throw new Exception(submitted
           ? tab+"领取已提交，未确认结算" : "未能确认"+tab+"任务的奖励状态");
       r.sleep(250);

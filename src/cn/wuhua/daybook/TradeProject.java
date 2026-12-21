@@ -10,6 +10,7 @@ import static cn.wuhua.daybook.TradeBook.*;
 
 final class TradeProject {
   static String summary(Main m){
+    if(m.tradeTab==2)return SeasonProject.summary(m);
     if(m.tradeTab==1)return "遍历本期旅程签到，仅领取免费奖励";
     TradeBook b=new TradeBook(m.store,m.p);
     JSONObject items=b.plan();
@@ -25,24 +26,30 @@ final class TradeProject {
     m.divider(card);
     m.option(card,"代币明细","首次持有、当前数量、清单消耗和预计剩余",()->balances(m,b));
     pending(m,card,b);
+    SeasonProject.library(m);
   }
   static void pending(Main m,LinearLayout card,TradeBook b){
     JSONObject tx=b.pending();if(tx==null)return;
-    Offer item=offers.get(tx.optString("id"));
-    if(item==null)return;
+    String id=tx.optString("id");
+    Offer item=offers.get(id);
+    String name=item!=null?item.name:tx.optString("name",id.isEmpty()?"未知旧商品":id);
+    String label=name+" ×"+tx.optInt("qty")+" · 兑换前 "+tx.optInt("before");
     m.divider(card);
-    m.option(card,"有一笔扣款待核对",item.name+" ×"+tx.optInt("qty")+" · 兑换前 "+tx.optInt("before")+" · 当前 "+num(b.balance(item.shelf)),()->{
-      if(m.active()||!tx.optBoolean("refreshed")){m.toast("请先重新读取兑换库存");return;}
-      new AlertDialog.Builder(m).setTitle("核对上次兑换").setMessage("请以游戏记录为准。确认已兑换会移除这项计划，确认未兑换会保留原计划。两项都不会扣款。")
+    m.option(card,item==null?"旧商品扣款待核对":"有一笔扣款待核对",
+        label+(item==null?" · 已不在目录，点此核对":" · 当前 "+b.balanceText(item.shelf)),()->{
+      if(m.active()){m.toast("任务运行中，暂不能核对");return;}
+      if(item!=null&&!tx.optBoolean("refreshed")){m.toast("请先重新读取兑换库存");return;}
+      String note=item==null?"商品已改名或下架，请先查游戏记录。两项操作都会归档旧记录，从清单中移除失效商品，不会替换成其他商品。":"确认已兑换会移除这项计划，确认未兑换会保留原计划。";
+      new AlertDialog.Builder(m).setTitle("核对上次兑换").setMessage(label+"。"+note+"只修改本地记录，不会扣款。")
         .setNeutralButton("取消",null)
-        .setPositiveButton("已兑换",(d,i)->resolve(m,b,item,true))
-        .setNegativeButton("未兑换",(d,i)->resolve(m,b,item,false)).show();
+        .setPositiveButton("已兑换",(d,i)->resolve(m,b,id,true))
+        .setNegativeButton("未兑换",(d,i)->resolve(m,b,id,false)).show();
     });
   }
-  static void resolve(Main m,TradeBook b,Offer item,boolean paid){
-    if(m.active())return;
-    if(paid&&!b.pending().optBoolean("growth"))b.plan().remove(item.id);
-    b.data.remove("receipt");save(m,b);
+  static void resolve(Main m,TradeBook b,String id,boolean paid){
+    if(m.active()||!b.account.equals(Store.accountKey(m.p)))return;
+    try{b.resolveReceipt(id,paid);m.redraw();}
+    catch(Exception e){m.toast(e.getMessage());m.redraw();}
   }
   static boolean save(Main m,TradeBook b){
     try{b.save();m.redraw();return true;}catch(Exception ex){m.toast(ex.getMessage());return false;}
@@ -55,7 +62,7 @@ final class TradeProject {
       LinearLayout row=m.row(body);m.pad(row,4,11);
       m.picture(row,COINS[i],38);
       LinearLayout labels=m.column();m.stretch(row,labels);
-      labels.addView(m.text(COINS[i]+"   "+num(b.balance(i)),15,true));
+      labels.addView(m.text(COINS[i]+"   "+b.balanceText(i),15,true));
       labels.addView(m.secondary("首次 "+num(b.original(i))+"  ·  "+b.when(i),12));
       long use=cost(b.plan(),i);
       if(use>0)labels.addView(m.text("清单 −"+use+"   预计剩余 "+b.spare(i),13,true));
@@ -63,14 +70,15 @@ final class TradeProject {
     new AlertDialog.Builder(m).setTitle("兑换代币 · 北京时间").setView(m.scrolling(body)).setPositiveButton("关闭",null).show();
   }
   static void draw(Main m){
-    m.tabs(m.content,new String[]{"物资兑换","活动签到"},m.tradeTab,i->{m.tradeTab=i;m.go(Main.TRADE);});
+    m.tabs(m.content,new String[]{"物资兑换","活动签到","活动商店"},m.tradeTab,i->{m.tradeTab=i;m.go(Main.TRADE);});
+    if(m.tradeTab==2){SeasonProject.draw(m,false);return;}
     TradeBook b=new TradeBook(m.store,m.p);
     if(m.tradeTab==1){
       LinearLayout card=m.card(m.content),r=m.row(card);m.pad(r,16,16);
       r.addView(m.icon(R.drawable.ui_calendar,m.green),m.lp(32,32));m.space(r,12);
       LinearLayout desc=m.column();m.stretch(r,desc);
       desc.addView(m.text("旅程将启",18,true));m.space(desc,5);
-      desc.addView(m.secondary("检查运营活动中的各期签到，跳过已领日期及付费补签。",13));
+      desc.addView(m.secondary("自动下翻左侧活动列表，逐期查找免费签到，跳过已领日期和付费补签。",13));
       m.divider(card);
       TextView status=m.secondary(b.data.optString("journey","本账号尚未检查"),14);m.pad(status,16,14);card.addView(status);
       return;
@@ -83,7 +91,7 @@ final class TradeProject {
     LinearLayout panel=m.card(side),r=m.row(panel);m.pad(r,14,12);
     m.picture(r,COINS[s],43);
     LinearLayout desc=m.column();m.stretch(r,desc);
-    desc.addView(m.text(COINS[s]+"   "+num(b.balance(s)),17,true));
+    desc.addView(m.text(COINS[s]+"   "+b.balanceText(s),17,true));
     desc.addView(m.secondary("首次 "+num(b.original(s))+"   ·   "+b.when(s),12));
     r.addView(m.action("明细",0,false,()->balances(m,b)));
     pending(m,panel,b);
@@ -169,6 +177,7 @@ final class TradeProject {
     row.addView(t,m.lp(label.isEmpty()?46:36,42));return t;
   }
   static void start(Main m){
+    if(m.tradeTab==2){SeasonProject.start(m,false);return;}
     if(m.tradeTab==1){m.startSpecial("journey");return;}
     TradeBook b=new TradeBook(m.store,m.p);JSONObject items=b.plan();
     if(m.tradeDraft!=null&&!m.tradeDraft.toString().equals(items.toString())){m.toast("请先保存清单");return;}
@@ -177,6 +186,7 @@ final class TradeProject {
     for(Offer o:offers.values())if(items.has(o.id))msg.append("\n").append(SHELVES[o.shelf]).append(" · ").append(o.name).append(" ×").append(items.optInt(o.id));
     msg.append("\n");
     for(int i=0;i<7;i++)if(cost(items,i)>0)msg.append("\n").append(COINS[i]).append(" −").append(cost(items,i)).append("  余 ").append(b.spare(i));
+    msg.append("\n\n按货架连续兑换，每种代币单独结算。余额或限购异常时暂停。");
     new AlertDialog.Builder(m).setTitle("确认兑换 "+items.length()+" 项").setMessage(msg)
       .setNegativeButton("取消",null).setPositiveButton("按清单兑换",(d,i)->{
         if(b.revision.equals(new TradeBook(m.store,m.p).revision))m.startSpecial("marketBuy");else m.toast("库存已变化，请重新确认");

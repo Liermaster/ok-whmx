@@ -170,10 +170,22 @@ final class TeaAffinity {
     return a;
   }
 
+  private Point teaCard(String leaf,boolean opened)throws Exception{
+    if(!shelf.visible())return null;
+    Point found=null;
+    for(Rect box:shelf.labels()){
+      int x=box.centerX();
+      if(x<48||x>=1232||(shelf.confirm(box)!=null)!=opened||!leaf.equals(shelf.leaf(box,leaves)))continue;
+      if(found!=null)return null;
+      found=new Point(x,box.centerY());
+    }
+    return found;
+  }
+
   private boolean readCard(Rect label,String leaf,String target)throws Exception{
     if(shelf.confirm(label)==null){
-      r.navigate(new Point(label.centerX(),label.centerY()));
-      r.sleep(650);
+      if(!ViewEntry.open(r,"茶叶资料 · "+leaf,new Point(label.centerX(),label.centerY()),650,
+          ()->teaCard(leaf,false),()->teaCard(leaf,true)!=null,false))return false;
     }
     // Each tea has its own vertical list. A previously opened card may be
     // partway through it, even though the carousel itself is at the start.
@@ -216,7 +228,8 @@ final class TeaAffinity {
       // end, including when inertia stops the list halfway through a row.
       int x=label.centerX()+Math.round(62*r.v.unitX());
       int top=720-Math.round(472*r.v.unitY()),bottom=720-Math.round(382*r.v.unitY());
-      r.drag(x,forward?bottom:top,x,forward?top:bottom,750);
+      Rect anchor=label;
+      r.listDrag(()->shelf.confirm(anchor)!=null&&leaf.equals(shelf.leaf(anchor,leaves)),x,forward?bottom:top,x,forward?top:bottom,750);
       r.sleep(840);
     }
     r.log("茶室 · "+leaf+" 名单未确认到底，已保存读到的头像");
@@ -246,7 +259,7 @@ final class TeaAffinity {
       }
       if(!shelf.visible()||visited.containsAll(leaves))break;
       if(!shelf.same(current,shelf.sample()))continue;
-      r.drag(941,480,410,480,705);r.sleep(900);
+      r.listDrag(shelf::visible,941,480,410,480,705);r.sleep(900);
     }
     return "";
   }

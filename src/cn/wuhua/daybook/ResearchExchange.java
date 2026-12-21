@@ -3,6 +3,7 @@ package cn.wuhua.daybook;
 import static cn.wuhua.daybook.ExchangeTitles.Card;
 import static cn.wuhua.daybook.ResearchScreen.Page;
 
+import android.graphics.Point;
 import java.util.*;
 
 final class ResearchExchange {
@@ -16,18 +17,23 @@ final class ResearchExchange {
   boolean reviewed, complete;
   private int openTries, leaveTries;
   private boolean submitted;
-  private long nextComparisonTap;
+  private int pickerTries;
+  private boolean previewSelected;
+  private final boolean compareCards;
+  private long nextComparisonTap, leaveDeadline;
 
   ResearchExchange(ResearchRun run) throws Exception {
     this.run = run;
     r = run.r;
+    compareCards=r.p.optBoolean("researchCompareCards",false);
     titles = new ExchangeTitles(run.cards);
   }
 
   void reset() {
-    openTries = leaveTries = 0;
+    openTries = leaveTries = pickerTries = 0;
+    previewSelected=false;
     submitted = false;
-    nextComparisonTap = 0;
+    nextComparisonTap = leaveDeadline = 0;
     clearInventory();
   }
 
@@ -95,8 +101,40 @@ final class ResearchExchange {
     return teamValue(after) > teamValue(seen);
   }
 
+  void confirmLeave() throws Exception {
+    Point first=run.s.leaveTick();
+    if(first==null){
+      r.progress("等待放弃置换的确认按钮");
+      return;
+    }
+    r.sleep(160);
+    r.watch();
+    if(run.s.page()!=Page.SWAP_LEAVE)return;
+    Point current=run.s.leaveTick();
+    if(current==null||Math.abs(first.x-current.x)>5||Math.abs(first.y-current.y)>5)return;
+    r.progress("确认放弃置换，保留现有奇策");
+    r.submit(current);
+    leaveDeadline=run.now()+15000;
+    r.log("等价交换 · 已确认放弃置换，等待返回地图");
+  }
+
+  boolean waitingForMap(Page page)throws Exception{
+    if(leaveDeadline==0)return false;
+    if(page!=Page.SWAP_LEAVE && page!=Page.SWAP && page!=Page.SWAP_PICK
+        && page!=Page.EXCHANGE && page!=Page.UNKNOWN){
+      leaveDeadline=0;
+      return false;
+    }
+    if(run.now()>=leaveDeadline)throw new Exception("放弃置换已提交，未确认返回地图，未重复点击");
+    return true;
+  }
+
   void comparison() throws Exception {
     if (run.now() < nextComparisonTap) return;
+    if(!compareCards){
+      decline();
+      return;
+    }
     boolean empty = run.s.has("swapPlus");
     if (!submitted && leaveTries == 0 && !(reviewed && proposed < 0)) {
       if (empty || !reviewed) {
@@ -104,7 +142,7 @@ final class ResearchExchange {
           openTries++;
           waitForTransition(openTries == 1 ? 1400 : 2000);
           if (empty && openTries == 1) run.tapRef("查看可交换的已有奇策", "swapPlus");
-          else run.action("点开旧奇策卡位，核对交换列表", 570, 245);
+          else run.action("点开旧奇策卡位，核对交换列表", r.v.middleX(570), r.v.middleY(245));
           return;
         }
         r.log("等价交换 · 两次打开列表未成功，保留已有奇策");
@@ -122,6 +160,38 @@ final class ResearchExchange {
     waitForTransition(1800);
     if (run.s.has("swapLeave")) run.tapRef("放弃交换，保留现有奇策", "swapLeave");
     else r.progress("等待交换页显示放弃按钮");
+  }
+
+  private void decline()throws Exception{
+    Point first=run.s.control("swapLeave");
+    if(first==null){
+      if(++leaveTries>8)throw new Exception("未找到放弃置换按钮，未交换奇策");
+      r.progress("等待放弃置换按钮");return;
+    }
+    long layout=r.v.layoutVersion,epoch=r.svc.focusEpoch;
+    r.sleep(180);r.watch();
+    if(epoch!=r.svc.focusEpoch)throw new DailyService.ScreenChanged();
+    if(layout!=r.v.layoutVersion||run.s.page()!=Page.SWAP)return;
+    Point current=run.s.control("swapLeave");
+    if(!ScreenGeometry.close(first,current,5))return;
+    if(++leaveTries>8)throw new Exception("放弃置换未响应，保留原奇策");
+    r.log("等价交换 · 直接放弃，保留现有奇策");
+    run.action("放弃置换，保留现有奇策",current.x,current.y);
+    waitForTransition(1550);
+  }
+
+  // A resumed run can already be inside the old picker. Only return to
+  // comparison; never touch the exchange confirmation on that page.
+  private void leavePicker()throws Exception{
+    if(run.now()<nextComparisonTap||run.s.page()!=Page.SWAP_PICK)return;
+    if(++pickerTries>4)throw new Exception("未能关闭置换预览，未交换奇策");
+    if(previewSelected&&run.s.has("swapDone")){
+      run.tapRef("返回对照页放弃置换","swapDone");
+    }else{
+      run.action("退出已打开的选卡页，保留奇策",r.v.middleX(580),r.v.middleY(245));
+      previewSelected=true;
+    }
+    waitForTransition(1100);
   }
 
   private void waitForTransition(long delay) {
@@ -191,7 +261,7 @@ final class ResearchExchange {
     // Move at most two slots so a complete neighbouring card remains in both views.
     int span = shortDrag ? 145 : 390;
     int to = Math.max(462, Math.min(1202, from + (forward ? -span : span)));
-    r.drag(from, 380, to, 380, shortDrag ? 280 : 410);
+    r.listDrag(()->run.s.has("swapPick"),from, 380, to, 380, shortDrag ? 280 : 410);
     r.watch();
     BitSet previous = titleInk();
     for (int i = 0; i < 8; i++) {
@@ -267,8 +337,9 @@ final class ResearchExchange {
   }
 
   void pick() throws Exception {
+    if(!compareCards){leavePicker();return;}
     clearInventory();
-    nextComparisonTap = 0;
+    nextComparisonTap = leaveDeadline = 0;
     leaveTries = 0;
     r.progress("查看交换列表最左侧");
     List<Card> page = traverse(viewport(), false, -1);
@@ -285,11 +356,11 @@ final class ResearchExchange {
       // This slot on the positively identified picker only selects a card for preview.
       // Reject the offer on the comparison page if the inventory couldn't be verified.
       proposed = -1;
-      target = page.isEmpty() ? new Card(580, -1) : page.get(0);
+      target = page.isEmpty() ? new Card(r.v.middleX(580), -1) : page.get(0);
       r.log("等价交换 · " + (!complete || page.isEmpty() ? "列表未核实" : "没有可换出的非破军奇策") + "，保留现有奇策");
     }
     reviewed = true;
-    run.action(proposed < 0 ? "返回对照页放弃交换" : "选择换出「" + titles.names[proposed] + "」", target.x, 245);
+    run.action(proposed < 0 ? "返回对照页放弃交换" : "选择换出「" + titles.names[proposed] + "」", target.x, r.v.middleY(245));
     boolean confirmed = false;
     for (int i = 0; i < 16; i++) {
       r.sleep(240);
@@ -303,10 +374,10 @@ final class ResearchExchange {
       } else if (!confirmed && i == 6) {
         // A missed selection is reversible here. Re-locate the proposed card after motion.
         Card retry = proposed < 0 ? null : find(titles.visible(), proposed);
-        if (retry != null) run.action("重新选中已核对的奇策", retry.x, 245);
+        if (retry != null) run.action("重新选中已核对的奇策", retry.x, r.v.middleY(245));
         else {
           proposed = -1;
-          run.action("选卡返回对照页，保留现有奇策", 817, 245);
+          run.action("选卡返回对照页，保留现有奇策", r.v.middleX(817), r.v.middleY(245));
         }
       }
     }

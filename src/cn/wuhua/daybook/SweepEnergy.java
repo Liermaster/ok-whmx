@@ -167,6 +167,24 @@ final class SweepEnergy {
     return true;
   }
 
+  // The navigation loop may observe a dimmed preparation behind the
+  // preview. Keep the stable pre-tap values separate from that scratch state.
+  SweepEnergy verifiedCopy(){
+    if(lastBalance<0||lastCost!=selectedCost||lastDisabled)throw new IllegalStateException("未确认战前体力");
+    SweepEnergy result=new SweepEnergy(r,selectedCost);
+    result.lastBalance=lastBalance;
+    result.lastCost=lastCost;
+    return result;
+  }
+
+  int cost(){return lastCost;}
+  int balance(){return lastBalance;}
+
+  boolean agrees(int before,int after,int count){
+    return before>=0 && after>=0 && count>0 && lastCost>=0 && before==lastBalance
+        && before-after==(long)lastCost*count;
+  }
+
   int runLimit(int requested) {
     int affordable = lastCost == 0 ? Integer.MAX_VALUE : lastBalance / lastCost;
     return requested == 0 ? affordable : Math.min(requested, affordable);

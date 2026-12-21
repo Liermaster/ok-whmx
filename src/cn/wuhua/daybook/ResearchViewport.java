@@ -21,6 +21,7 @@ final class ResearchViewport {
   private Bitmap sample;
   private int[] pixels;
   private int previous = 1;
+  private final PanelSearch search=new PanelSearch();
 
   ResearchViewport(ResearchScreen refs) { this.refs = refs; }
 
@@ -59,6 +60,22 @@ final class ResearchViewport {
         }
       }
     }
+    if(search.prepare(frame,game,w,h)){
+      for(String[] group:LANDMARKS){
+        Rect a=refs.bounds(group[0]);
+        int where=search.offset(refs.patch(group[0]),a.left,a.top,.82);
+        if(where<0)continue;
+        Rect area=search.candidate(game,w,h,where);
+        canvas.drawBitmap(frame,area,Vision.ALL,filter);
+        sample.getPixels(pixels,0,1280,0,0,1280,720);
+        if(!atReference(group[0]))continue;
+        for(int j=1;j<group.length;j++){
+          Rect b=refs.bounds(group[j]);
+          int delta=w<game.width()?Math.abs(a.centerX()-b.centerX()):Math.abs(a.centerY()-b.centerY());
+          if(delta>=(w<game.width()?150:95)&&atReference(group[j]))return area;
+        }
+      }
+    }
     // An expanded board has independently anchored controls. The existing
     // route reader searches horizontally and can pan from this central view.
     if (mapHeader && mapExit) {
@@ -79,6 +96,7 @@ final class ResearchViewport {
   }
 
   void close() {
+    search.close();
     if (sample != null) sample.recycle();
   }
 }

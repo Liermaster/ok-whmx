@@ -50,7 +50,7 @@ final class SignCalendar {
   static void reopen(Runner r) throws Exception {
     r.home(true);
     if (r.signPanel()) return;
-    r.openPage("收藏家履历", () -> r.homeScreen() ? new Point(45,45) : null,
+    r.openPage("收藏家履历", () -> r.homeScreen() ? r.profileEntry() : null,
         () -> TaskRewards.profileExit(r));
     r.openPage("月签到", () -> TaskRewards.profileExit(r) == null ? null :
         r.first(new Rect(556, 101, 679, 222), "@profileMonthSign", "月签到"),
@@ -62,36 +62,66 @@ final class SignCalendar {
     boolean sawCalendar = r.signPanel();
     boolean submitted = false, confirmed = false, receipt = false;
     int previousMark = 0, homeFrames = 0;
-    long nextClaim = 0, nextClose = 0;
+    int closeAttempts=0, exitAttempts=0;
+    long nextClaim=0, nextClose=0, nextExit=0, deadline=r.elapsed()+45000;
+    Point previousExit=null;
+    long exitEpoch=-1;
     while (true) {
       r.watch();
+      long now=r.elapsed();
+      if(now>=deadline)throw new Exception(confirmed
+          ? "签到已确认，未能返回主页" : "签到页面或领取结果未确认");
       if (r.successReward() || (submitted && r.rewardVisible())) {
         r.dismissReward();
         if (submitted) {
           confirmed = true;
           receipt = true;
         }
-        previousMark = homeFrames = 0;
+        previousExit=null;
+        previousMark=homeFrames=0;
         continue;
       }
       if (!r.signPanel()) {
-        previousMark = 0;
-        homeFrames = r.homeScreen() ? homeFrames + 1 : 0;
-        if (homeFrames < 2) continue;
-        if (submitted && !confirmed) throw new Exception("签到后已返回主页，未看到领取结果");
-        if (!sawCalendar) return "今日已签到（主界面未弹出签到）";
-        if (receipt) return "已领取签到奖励";
-        return submitted ? "今日签到已确认" : "今日已签到";
+        previousMark=0;
+        // A calendar reopened during account verification closes to the
+        // collector profile. A startup calendar usually closes to home.
+        Point exit=sawCalendar ? TaskRewards.profileExit(r) : null;
+        if (exit!=null) {
+          homeFrames=0;
+          if (!confirmed) {
+            r.progress("已回到收藏家履历，等待签到结果");
+            continue;
+          }
+          boolean stable=previousExit!=null && exitEpoch==r.svc.focusEpoch
+              && Math.abs(exit.x-previousExit.x)<=6 && Math.abs(exit.y-previousExit.y)<=6;
+          previousExit=exit;
+          exitEpoch=r.svc.focusEpoch;
+          if (!stable || now<nextExit) continue;
+          if (exitAttempts>=3)throw new Exception("签到已确认，未能离开收藏家履历");
+          r.progress("签到已确认，从收藏家履历返回主页");
+          r.navigate(exit);
+          r.log("每日签到 · 从收藏家履历返回主页，第 "+(++exitAttempts)+" 次");
+          previousExit=null;
+          nextExit=r.elapsed()+1800;
+          continue;
+        }
+        previousExit=null;
+        homeFrames=r.homeScreen()?homeFrames+1:0;
+        if(homeFrames<2)continue;
+        if(!sawCalendar)return "待核对 · 主页未出现签到日历";
+        if(!confirmed)throw new Exception("签到后已返回主页，未看到领取结果或当日勾选");
+        if(receipt)return "已领取签到奖励";
+        return submitted?"今日签到已确认":"今日已签到";
       }
 
-      sawCalendar = true;
-      homeFrames = 0;
-      long now = r.elapsed();
+      previousExit=null;
+      sawCalendar=true;
+      homeFrames=0;
       if (!confirmed) {
         Point claim = claimButton(r);
         if (claim != null) {
           previousMark = 0;
-          if (now >= nextClaim) {
+          if (!submitted && now >= nextClaim) {
             r.submit(claim);
             submitted = true;
             nextClaim = now + 3500;
@@ -103,12 +133,15 @@ final class SignCalendar {
         confirmed = mark != 0 && mark == previousMark;
         previousMark = mark;
         if (!confirmed) continue;
+        deadline=r.elapsed()+30000;
         r.log(mark > 0 ? "签到日历 · 已确认第 " + mark + " 格勾选" : "签到日历 · 已确认已签到");
       }
       if (now >= nextClose) {
+        if(closeAttempts>=4)throw new Exception("签到已确认，日历未关闭");
         r.progress("签到已确认，关闭日历");
         r.navigate(r.tpl("signX"));
-        nextClose = now + 1400;
+        closeAttempts++;
+        nextClose=r.elapsed()+1400;
       }
     }
   }

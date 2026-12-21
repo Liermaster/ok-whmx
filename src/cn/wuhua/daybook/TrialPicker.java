@@ -31,7 +31,7 @@ final class TrialPicker {
     }
     if(!missing.isEmpty())throw new Exception("往返查找后仍未确认："+String.join("、",missing)+"。未开始试炼");
     if(!s.picker())throw new Exception("快速上阵页面变化，未提交名单");
-    r.touch(s.pos(788,659));
+    r.touch(s.grid().button(true));
     r.sleep(1050);
   }
 
@@ -53,10 +53,12 @@ final class TrialPicker {
   // Measure the white thumb rather than assuming a swipe moved the list.
   // Some themes hide the thumb. Consecutive unchanged swipes are a fallback.
   int thumb(){
+    TrialGrid grid=s.grid();
+    if(grid==null)return -1;
     int length=0,top=-1,best=0;
     for(int y=123;y<=616;y+=2){
       boolean white=false;
-      for(int x=898;x<=906;x++){
+      for(int x=grid.scrollbar-6;x<=grid.scrollbar+6;x++){
         int c=s.color(x,y);
         if(Color.red(c)>156 && Color.green(c)>156 && Color.blue(c)>156){white=true;break;}
       }
@@ -71,10 +73,12 @@ final class TrialPicker {
     byte[] before=listSample();
     int start=thumb();
     for(int attempt=0;attempt<3;attempt++){
-      int x=attempt==0?685:attempt==1?572:781;
+      List<Integer> xs=faces.columns();
+      if(xs.isEmpty())throw new Exception("快速上阵列表不可见");
+      int x=xs.get(Math.max(0,Math.min(xs.size()-1,xs.size()/2+(attempt==1?-1:attempt==2?1:0))));
       int dy=(down?1:-1)*distance;
       Point a=s.pos(x,356+dy/2),b=s.pos(x,356-dy/2);
-      r.drag(a.x,a.y,b.x,b.y,920);
+      r.listDrag(()->s.picker()&&!faces.columns().isEmpty(),a.x,a.y,b.x,b.y,920);
       r.sleep(820);r.shot();
       byte[] after=stableList();
       int end=thumb();
@@ -98,9 +102,8 @@ final class TrialPicker {
     next:while(!missing.isEmpty()){
       List<Integer> rows=faces.rows();
       if(rows.isEmpty())throw new Exception("未识别到完整的器者头像行");
-      for(int y:rows)for(int i=0;i<4;i++){
+      for(int y:rows)for(int x:faces.columns()){
         if(missing.isEmpty())return;
-        int x=TrialFaces.column(i);
         if(!faces.occupied(x,y)||faces.selected(x,y))continue;
         String name=faces.identify(x,y);
         if(name!=null && !missing.contains(name))continue;
@@ -141,15 +144,17 @@ final class TrialPicker {
   }
 
   static int listDistance(byte[] a,byte[] b){
+    if(a.length==0||a.length!=b.length)return 255;
     int sum=0;
     for(int i=0;i<a.length;i++)sum+=Math.abs((a[i]&255)-(b[i]&255));
     return sum/a.length;
   }
 
   byte[] listSample(){
-    byte[] stripe=new byte[4*41*7];int i=0;
-    for(int y=150;y<=550;y+=10)for(int c=0;c<4;c++)for(int dx=-30;dx<=30;dx+=10)
-      stripe[i++]=(byte)Color.green(s.color(TrialFaces.column(c)+dx,y));
+    List<Integer> xs=faces.columns();
+    byte[] stripe=new byte[xs.size()*41*7];int i=0;
+    for(int y=150;y<=550;y+=10)for(int x:xs)for(int dx=-30;dx<=30;dx+=10)
+      stripe[i++]=(byte)Color.green(s.color(x+dx,y));
     return stripe;
   }
 
@@ -162,7 +167,7 @@ final class TrialPicker {
       int confirmed=0,unchanged=0;
       for(int i=0;i<9;i++){
         r.sleep(i==0?500:300);r.shot();
-        if(!s.picker() || !faces.occupied(x,y)){
+        if(!s.picker() || !faces.nearCell(x,y) || !faces.occupied(x,y)){
           confirmed=unchanged=0;continue;
         }
         if(faces.selected(x,y)==on){

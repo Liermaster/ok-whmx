@@ -11,6 +11,26 @@ final class StartNavigation {
   private int attempts;
   private long next;
   private boolean gameRoot;
+  private long arrivalUntil, startupUntil;
+
+  void starting(Runner r) {
+    arrived();
+    // Give the game's initial splash time to reveal a real navigation control.
+    if(r.p.optBoolean("batchRun") && r.p.optBoolean("launch",true))
+      startupUntil=r.elapsed()+15000;
+  }
+
+  // A loading illustration may have readable text and no navigation controls.
+  // System Back here cancels loading, closes sign-in or opens the exit prompt.
+  void entering(Runner r) {
+    reset();
+    arrivalUntil=r.elapsed()+45000;
+  }
+
+  void arrived() {
+    startupUntil=arrivalUntil=0;
+    reset();
+  }
 
   void reset() {
     previous = "";
@@ -29,6 +49,7 @@ final class StartNavigation {
   // Standalone tasks keep the currently logged-in account. Prefer an existing
   // destination before unwinding other pages, including on slow scene changes.
   boolean reach(Runner r,TrialScreen s,String task,Destination destination) throws Exception {
+    arrived();
     long deadline=r.elapsed()+90000, epoch=r.svc.focusEpoch;
     long nextTitle=0;
     while(r.elapsed()<deadline){
@@ -60,16 +81,17 @@ final class StartNavigation {
       }
       Point cancel=SweepNotice.cancelForHome(r);
       if(cancel!=null){r.navigate(cancel);r.sleep(700);continue;}
+      if(r.closeRecruitResults(false)){reset();continue;}
       if(SweepResult.visible(r)){SweepResult.leave(r);reset();continue;}
       if(r.rewardVisible()){r.dismissReward();reset();continue;}
       if(destination.here())return true;
       if(r.homeScreen())return false;
-      if(r.loginBox() || r.has("loginSdkHeader") && r.has("loginSavedRows")){
+      if(r.loginBox() || r.has("loginSdkHeader") || r.has("loginTitle") && LoginNotice.sheet(r)){
         r.progress("请完成游戏登录，随后继续"+task);r.sleep(1050);continue;
       }
       if(r.loginTitle()){
         if(now>=nextTitle && r.p.optBoolean("login",true)){
-          r.navigate(r.v.anchored(640,405,640,360));nextTitle=now+4200;
+          if(LoginNotice.enterTitle(r)){entering(r);nextTitle=r.elapsed()+4200;}
         }
         r.progress("等待游戏登录");r.sleep(900);continue;
       }
@@ -93,8 +115,28 @@ final class StartNavigation {
   }
 
   private void leave(Runner r,String purpose) throws Exception {
+    if(arrivalUntil>0){
+      if(r.elapsed()>=arrivalUntil)
+        throw new Exception("登录后未确认主页，已停止等待，未发送系统返回");
+      r.progress("等待登录和主页加载");
+      r.sleep(400);
+      return;
+    }
     Point home = r.first(Runner.TOP, "@profileHome", "@zhuye", "@zhuye1", "@zhuye2", "@stockHome");
     Point back = r.tpl("readEventBack");
+    WeeklyActions detail=new WeeklyActions(r);
+    Point closeStory=detail.exact("关闭回顾",988,658,97,29);
+    if(closeStory!=null&&(detail.title("焕彰")||detail.title("煥彰"))){
+      r.progress("收起器者感闻回顾");r.navigate(closeStory);r.sleep(620);return;
+    }
+    if(FavorBook.awakeningPage(r)){home=null;back=r.pageBack();}
+    if(r.exact("物资库",new Rect(30,6,233,62))!=null){
+      WeeklyActions a=new WeeklyActions(r);
+      if(a.exact("强化",907,574,45,24)!=null&&a.text("副属性")&&a.text("主属性")||
+          a.text("获取途径")&&a.text("库存")){
+        home=null;back=r.v.middle.at(1190,360);
+      }
+    }
     if (gameRoot && home == null && back == null) {
       r.progress("已取消退出，等待识别登录页或主页");
       return;
@@ -113,6 +155,11 @@ final class StartNavigation {
     }
     if (now < next) return;
     if (home == null && back == null) {
+      if(now<startupUntil){
+        r.progress("等待游戏启动画面稳定");
+        r.sleep(400);
+        return;
+      }
       List<Ocr.Word> words = r.v.words(Runner.ALL);
       if ((words.isEmpty() && !hasScene(r.v.pixels))
           || r.first(Runner.ALL, "加载中", "正在加载", "正在连接", "正在登录", "获取服务器配置") != null) {
@@ -130,7 +177,7 @@ final class StartNavigation {
     attempts++;
     next = now + (target == null ? 3500 : 1500);
     if (target != null) r.navigate(target);
-    else r.svc.backForAccount(r.token);
+    else {r.v.input.verify(r,null,false,false);r.svc.backForAccount(r.token);}
   }
 
   private static boolean hasScene(int[] pixels) {

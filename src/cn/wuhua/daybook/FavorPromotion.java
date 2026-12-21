@@ -82,6 +82,17 @@ final class FavorPromotion {
   }
 
   FavorBook.Progress inspect(String name,boolean sync)throws Exception{
+    FavorBook.Progress xp=openAndPromote(name,sync);
+    if(xp!=FavorBook.MAX){
+      book.back();
+      book.requireDetail(name);
+    }
+    return xp;
+  }
+
+  // Weekly gifts can use the same verified, empty selection on the progress
+  // page. A max-level heart leaves us on the character detail page instead.
+  FavorBook.Progress openAndPromote(String name,boolean sync)throws Exception{
     long epoch=r.svc.focusEpoch;
     String cached=r.store.favor(r.p,name);
     FavorBook.Progress xp=book.openProgress(name);
@@ -105,8 +116,6 @@ final class FavorPromotion {
       xp=after;
       if(xp==FavorBook.MAX)return xp;
     }
-    book.back();
-    book.requireDetail(name);
     return xp;
   }
 

@@ -360,7 +360,7 @@ final class RunOverlay {
       row(body,tile("执行日常",()->start(p,"daily"),true),tile("多账号 · "+count,()->start(p,"batch"),false));
       row(body,tile("勾选日常",()->openPicker("queue"),false),tile("队列设置",()->settings(Main.DAILY),false));
       row(body,tile("喝茶选人",()->openPicker("tea"),false),tile("清体力设置",()->settings(Main.DAILY,0,"stamina"),false));
-      note(body,"仅执行单项 · 喝茶选用 "+p.optString("char"));
+      note(body,"仅执行单项 · 喝茶首选 "+p.optString("char")+"，请不到改邀在场器者");
       JSONArray order=Store.flatten(Store.order(p,false),Store.order(p,true));
       for (int i=-1;i<order.length();i+=2) {
         String first=i<0?"sign":order.optString(i), second=order.optString(i+1);
@@ -372,9 +372,12 @@ final class RunOverlay {
       note(body,WeeklyProject.summary(new Store(svc),p));
       row(body,tile("执行周常",()->start(p,"weekly"),true),tile("检查进度",()->start(p,"scan"),false));
       row(body,tile("勾选周常",()->openPicker("week"),false),tile("周常设置",()->settings(Main.RESEARCH),false));
+      if(WeeklyProject.enabled(p,0))note(body,"同享达标后先突破再续送 · 突破上限 "+FavorPromotion.limit(p)+" 级");
       row(body,tile("同享器者",()->openPicker("weekGuest"),false),tile("备用器者",()->openPicker("weekExtra"),false));
       row(body,tile("自动研学",()->start(p,"research"),true),tile("研学设置",()->settings(Main.RESEARCH,1,""),false));
-      row(body,tile("冬谷竞赛 · 待开发",()->settings(Main.RESEARCH,2,""),false));
+      note(body,"冬谷总览 · 连打会消耗出场次数，可能尝试未验证搭配");
+      row(body,tile("冬谷连打",()->start(p,"winterAuto"),true),tile("冬谷检查",()->start(p,"winterPreview"),false));
+      row(body,tile("只打当前关",()->start(p,"winterCurrent"),false),tile("冬谷阵容",()->settings(Main.RESEARCH,2,""),false));
     } else if(section.equals(Main.NAV[Main.TRIAL])) {
       note(body,"当前游戏 · "+TrialSchedule.summary(p));
       for(int i=0;i<2;i++)note(body,(i==0?"左  ":"右  ")+TrialSchedule.stages(p,i));
@@ -382,10 +385,20 @@ final class RunOverlay {
       note(body,"自动活动");
       note(body,"当前游戏 · "+EventProject.summary(p));
       row(body,tile("开始活动",()->start(p,"eventBattle"),true),tile("活动设置",()->settings(Main.EVENT),false));
-      row(body,tile("检查活动更新",()->start(p,"events"),false));
+      row(body,tile("检查活动更新",()->start(p,"events"),false),tile("活动剧情",()->settings(Main.STORY),false));
+      for(int i=0;i<2;i++){
+        final int k=i;
+        note(body,DemoProject.summary(p,k));
+        row(body,tile("开始试用",()->start(p,DemoProject.mode(k,false)),true),
+            tile("检查进度",()->start(p,DemoProject.mode(k,true)),false),
+            tile("设置",()->settings(k==0?Main.SHOWCASE:Main.AWAKEN_TRIAL),false));
+      }
     } else if(section.equals(Main.NAV[Main.TRADE])) {
       row(body,tile("物资兑换清单",()->settings(Main.TRADE),false),tile("读取兑换库存",()->start(p,"marketRead"),false));
-      row(body,tile("领取活动签到",()->start(p,"journey"),true));
+      row(body,tile("活动商店",()->settings(Main.TRADE,2,""),false),tile("刷新活动商店",()->start(p,"seasonRead"),false));
+      row(body,tile("领取活动签到",()->start(p,"journey"),true),
+          tile("当前游戏签到",()->start(p,"journeyHere"),false));
+      note(body,"当前游戏签到只查免费活动，不切号。请从游戏主页或运营活动页开始。");
     } else if(section.equals(Main.NAV[Main.GROW])) {
       int mode=GrowthProject.mode(p);
       note(body,GrowthProject.MODES[mode]+" · "+GrowthProject.summary(p));
@@ -432,7 +445,7 @@ final class RunOverlay {
         JSONObject current=all.optJSONObject(pos);
         if(!Store.accountKey(current).equals(Store.accountKey(profile))){openPicker("");return;}
         Store.put(week?current:current.optJSONObject("enabled"),key,item.isChecked());
-        store.save(all,pos);
+        if(!store.saveChecked(all,pos))alert("账号资料已变化，本次修改未保存");
       });
       body.addView(item);
     }
@@ -541,10 +554,18 @@ final class RunOverlay {
         if(field.equals("char")&&!name.equals(current.optString("char")))Store.put(current,"tea","");
         Store.put(current,field,name);
       }
-      store.save(fresh,k);
+      if(!store.saveChecked(fresh,k)){alert("账号资料已变化，本次修改未保存");return;}
       openPicker("");
     });
   }
+
+  private boolean ownWindow(View view,int id){
+    if(view==null||id<0||!view.isAttachedToWindow())return false;
+    android.view.accessibility.AccessibilityNodeInfo node=view.createAccessibilityNodeInfo();
+    if(node==null)return false;
+    try{return id==node.getWindowId();}finally{node.recycle();}
+  }
+  boolean ownWindow(int id){return ownWindow(controls,id)||ownWindow(banner,id);}
 
   boolean overlaps(float x, float y, float endX, float endY) {
     if (controls == null || !controls.isShown()) return false;

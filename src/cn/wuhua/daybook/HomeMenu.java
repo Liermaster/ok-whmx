@@ -52,8 +52,10 @@ final class HomeMenu {
       if (Math.abs(task.x - field.x - 193 * x) > 7) continue;
       float gap = task.y - field.y - 382 * y;
       // On taller screens the footer may follow the bottom edge independently.
-      if (gap >= -7 && gap <= 7 + 720 * (1 - y) && !preview(v))
+      if (gap >= -7 && gap <= 7 + 720 * (1 - y) && !preview(v)) {
+        if(fit)v.observeInset(1280-field.x-Math.round(284*x));
         return v.homeMenu = new Layout(field, task, x, y);
+      }
     }
     return v.homeMenu = new Layout(null, null, 1, 1);
   }

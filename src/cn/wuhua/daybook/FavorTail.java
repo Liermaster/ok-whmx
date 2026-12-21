@@ -67,7 +67,7 @@ final class FavorTail {
 
   private void move(boolean forward)throws Exception{
     Point left=r.v.anchored(355,437,640,360),right=r.v.anchored(1015,437,640,360);
-    r.drag(forward?right.x:left.x,left.y,forward?left.x:right.x,right.y,720);
+    r.listDrag(order::sorted,forward?right.x:left.x,left.y,forward?left.x:right.x,right.y,720);
     r.sleep(940);r.shot();
   }
 

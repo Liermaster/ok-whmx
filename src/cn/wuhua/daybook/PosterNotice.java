@@ -2,12 +2,13 @@ package cn.wuhua.daybook;
 
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.os.SystemClock;
 
 /** Game promotion with an outlined cross and a separate "do not show again" footer. */
 final class PosterNotice {
   private Point previous;
   private long nextTap;
+  private int attempts;
+  private boolean checked;
 
   static Point closeButton(Vision v) throws Exception {
     float ux = v.unitX(), uy = v.unitY();
@@ -79,15 +80,25 @@ final class PosterNotice {
     boolean changed = previous == null || Math.abs(close.x-previous.x) > 12 || Math.abs(close.y-previous.y) > 12;
     if (changed) {
       nextTap = 0;
+      attempts = 0;
+      checked = false;
       r.log("识别到活动海报");
     }
     previous = close;
     if (!r.p.optBoolean("popups", true)) {
       r.progress("等待手动关闭活动海报");
-    } else if (SystemClock.elapsedRealtime() >= nextTap) {
+    } else if (r.elapsed() >= nextTap) {
+      if (attempts == 2 && !checked) {
+        r.checkStalledTouch("关闭活动海报", close);
+        checked = true;
+        return true;
+      }
+      if (attempts >= 4)
+        throw new TouchCheck.Failure("触摸检测通过，活动海报仍未关闭，已停止重复点击");
       r.progress("关闭活动海报");
       r.navigate(close);
-      nextTap = SystemClock.elapsedRealtime() + 1000;
+      attempts++;
+      nextTap = r.elapsed() + 1000;
     }
     return true;
   }

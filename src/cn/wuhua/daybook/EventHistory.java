@@ -13,12 +13,13 @@ final class EventHistory {
   final JSONObject board;
   final JSONObject passed;
 
-  EventHistory(Store store,JSONObject profile,String edition)throws JSONException{
+  EventHistory(Store store,JSONObject profile,String edition)throws JSONException{this(store,profile,edition,true);}
+  EventHistory(Store store,JSONObject profile,String edition,boolean load)throws JSONException{
     this.store=store;
     String owner=Store.accountKey(profile);
     if(owner.isEmpty())owner=profile.optString("pkg")+"/local/"+profile.optString("name");
     key=EventBoard.EVENT+"/"+UUID.nameUUIDFromBytes(owner.getBytes(StandardCharsets.UTF_8));
-    JSONObject saved=Discovery.group(Discovery.layer(store,"seen"),"eventBoards").optJSONObject(key);
+    JSONObject saved=!load?null:Discovery.group(Discovery.layer(store,"seen"),"eventBoards").optJSONObject(key);
     if(saved==null||edition==null||!edition.equals(saved.optString("edition")))
       saved=new JSONObject().put("event",EventBoard.EVENT).put("edition",edition);
     board=saved;

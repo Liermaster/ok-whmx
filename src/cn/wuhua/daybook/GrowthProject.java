@@ -64,6 +64,7 @@ final class GrowthProject {
       names.add(name);
     }
     if(names.isEmpty()){m.toast("请先在资料工具检查资料");return;}
+    if(k==3){Awakening.pick(m,names,Professions.ranks(m.people,data.optJSONObject("ranks")));return;}
     m.selectPerson("选择器者",names,names,Professions.ranks(m.people,data.optJSONObject("ranks")),
         index->WeeklyProject.save(m,"growWho"+k,names.get(index)));
   }
@@ -120,11 +121,11 @@ final class GrowthProject {
   }
   static JSONObject actorNode(JSONObject data,String name,int lv){
     int i=GrowthAudit.index(lv);
-    JSONArray partial=data.optJSONObject("partial").optJSONArray(name);
-    if(partial!=null)return partial.optJSONObject(lv==60?3:lv<60?i:i+1);
-    if(lv==60)return data.optJSONObject("precision").optJSONObject(name);
+    JSONObject gaps=data.optJSONObject("partial");
+    JSONArray partial=gaps==null?null:gaps.optJSONArray(name);
     JSONArray steps=data.optJSONObject("roles").optJSONArray(name);
-    return steps==null?null:steps.optJSONObject(i);
+    JSONObject found=lv==60?data.optJSONObject("precision").optJSONObject(name):steps==null?null:steps.optJSONObject(i);
+    return found!=null||partial==null?found:partial.optJSONObject(lv==60?3:lv<60?i:i+1);
   }
   static String nodes(JSONObject data,String name,int k){
     StringBuilder detail=new StringBuilder(identity(data,name,k));
@@ -149,7 +150,14 @@ final class GrowthProject {
               .append(row==null?"待从本号考核页读取":materials(row));
         incomplete|=row==null;
       }
-      detail.append("\n\n上排技能和下排属性的材料会在培养前从考核页读取，已点亮的不再计入。");
+      detail.append("\n\n技能与属性");
+      for(int j=0;j<GrowthBranches.LEVEL.length;j++)for(int part=0;part<2;part++){
+        if(part==0&&j>=GrowthBranches.UP.length)continue;
+        int id=2*j+part;JSONObject row=GrowthData.branch(data,name,id);
+        detail.append("\n\n").append(GrowthBranches.label(id)).append("\n")
+              .append(row==null?"待从考核页读取":materials(row));
+        incomplete|=row==null;
+      }
       return detail+(incomplete?"\n\n点「先查缺口」读取目标范围内缺少的节点。":"\n\n已完成的节点不重复计算，经验与升级费用另计。");
     }
     JSONArray rows=data.optJSONObject("gear").optJSONObject(name).optJSONArray("steps");
@@ -204,7 +212,7 @@ final class GrowthProject {
   }
   static void draw(Main m){
     JSONObject data;
-    try{data=m.store.asset("growth.json");}catch(Exception e){m.toast("读取培养资料失败");return;}
+    try{data=GrowthData.load(m.store);}catch(Exception e){m.toast("读取培养资料失败");return;}
     int k=mode(m.p);
     boolean compact=m.getResources().getConfiguration().screenWidthDp<510;
     if(!compact)m.tabs(m.content,MODES,k,j->{if(!m.active()){Store.put(m.p,"growMode",j);m.persist();m.go(m.page);}});
@@ -221,11 +229,33 @@ final class GrowthProject {
     if(k==FAVOR){favor(m);return;}
     m.heading(m.content,"培养目标");
     LinearLayout goal=m.card(m.content);
-    m.option(goal,k==0||k==3?"选择器者":"盈级武器",who(m.p).isEmpty()?"请选择":who(m.p),()->pick(m,data,k));
+    m.option(goal,k==0||k==3?"选择器者":"盈级武器",k==3?Awakening.label(m.store,m.p,who(m.p)):who(m.p).isEmpty()?"请选择":who(m.p),()->pick(m,data,k));
+    if(k==3){
+      m.divider(goal);
+      m.option(goal,"同步本号焕彰进度","只看列表角标，具体阶段在培养时核对",()->m.startSpecial("awaken"));
+    }
     if(k!=2&&!who(m.p).isEmpty()&&(k!=1||data.optJSONObject("gear").has(who(m.p)))){
       m.divider(goal);
-      m.option(goal,"各阶段材料参考",identity(data,who(m.p),k),()->new AlertDialog.Builder(m)
+      m.option(goal,"各阶段材料参考",identity(data,who(m.p),k)+(k==0?" · 已记录 "+GrowthData.count(data,who(m.p))+"/30 个节点":""),()->new AlertDialog.Builder(m)
         .setTitle(who(m.p)+" · 各阶段材料").setMessage(nodes(data,who(m.p),k)).setPositiveButton("关闭",null).show());
+    }
+    if(k==1){
+      m.divider(goal);
+      m.option(goal,"从库存挑选 1 级武器","只检查未穿戴的盈级武器，选用后仍需点击开始培养",()->m.startSpecial("gearRead"));
+      try{
+        JSONObject saved=new JSONObject(m.store.prefs.getString(GrowthGear.candidateKey(m.p),"{}"));
+        String found=saved.optString("name"),attrs=saved.optString("attrs");
+        if(data.getJSONObject("gear").has(found)&&attrs.split("/").length==3){
+          m.divider(goal);
+          m.option(goal,"选用 "+found+" · 1 → 2 级",attrs,()->{
+            if(m.active())return;
+            Store.put(m.p,"growWho1",found);Store.put(m.p,"growGoal1",2);
+            Store.put(m.p,"growTerms1_0",attrs.split("/")[0]);
+            Store.put(m.p,"lowWeapon",found);Store.put(m.p,"lowStats",attrs);
+            m.persist();m.redraw();
+          });
+        }
+      }catch(JSONException ignore){}
     }
     if(k==1||k==2)affix(m,goal,data,0);
     if(k==2){

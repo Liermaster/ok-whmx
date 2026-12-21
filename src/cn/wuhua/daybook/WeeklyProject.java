@@ -100,11 +100,35 @@ final class WeeklyProject {
     });
   }
 
+  private static void winterTeam(Main m,LinearLayout box,String kind,String members){
+    m.divider(box);
+    LinearLayout row=m.row(box);m.pad(row,14,11);
+    row.addView(m.secondary(kind,13),m.lp(136,-2));
+    m.stretch(row,m.text(members,14,false));
+  }
+
   static void draw(Main m){
     m.tabs(m.content,TABS,m.weeklyTab,k->{m.weeklyTab=k;m.go(m.page);});
     if(m.weeklyTab==1){ResearchProject.draw(m);return;}
     if(m.weeklyTab==2){
-      m.heading(m.content,"冬谷竞赛 · 待完善");
+      m.heading(m.content,"冬谷竞赛 · 当前游戏");
+      m.content.addView(m.action("连打未完成关卡",R.drawable.ui_play,true,()->m.startSpecial("winterAuto")));
+      m.space(m.content,8);
+      LinearLayout controls=m.row(m.content);
+      m.stretch(controls,m.action("只检查画面",R.drawable.ui_search,false,()->m.startSpecial("winterPreview")));
+      m.space(controls,8);
+      m.stretch(controls,m.action("只打当前关",R.drawable.ui_play,false,()->m.startSpecial("winterCurrent")));
+      m.space(m.content,8);
+      m.content.addView(m.action("指定第 1 关队伍并连打",R.drawable.ui_play,false,()->
+        m.select("仅指定第 1 关，选择后开始连打",Arrays.asList("李小孩项链","向日葵","赤壁赋页","天王石刻",
+          "庞贝 ＋ 汉谟拉比法典","太阳神鸟 ＋ 小宋香炉 ＋ 素纱单衣"),i->m.startSpecial("winterFirst"+(char)('A'+i)))));
+      m.heading(m.content,"出场要求");
+      LinearLayout teams=m.card(m.content);
+      TextView summary=m.text("打满四关需 4 支不同队伍，组合队须全员首次参赛。可在冬谷器者列表点「只检查画面」核对当前可见次数。",14,true);
+      m.pad(summary,14,11);teams.addView(summary);
+      winterTeam(m,teams,"单人队 · 各自成队","李小孩项链、向日葵、赤壁赋页、天王石刻");
+      winterTeam(m,teams,"双人队 · 缺一不可","庞贝 ＋ 汉谟拉比法典");
+      winterTeam(m,teams,"三人队 · 缺一不可","太阳神鸟 ＋ 小宋香炉 ＋ 素纱单衣");
       return;
     }
     JSONObject progress=WeeklyBoard.cached(m.store,m.p);
@@ -117,6 +141,7 @@ final class WeeklyProject {
     }
     String info=progress.optString("at","尚未检查")+" · "+(unknown==0?"六项中还差 "+(6-done)+" 项":done+" 项已完成，"+unknown+" 项待检查");
     m.content.addView(m.secondary(info,13));
+    m.content.addView(m.secondary("所选项目全部完成后统一领奖。只检查进度时不领取。",13));
     for(int i=0;i<6;i++){
       int k=i,n=progress.optInt(""+i,-1);
       m.space(m.content,10);
@@ -135,10 +160,13 @@ final class WeeklyProject {
       if(i==0){
         m.option(card,"同享器者",guest(m,target),()->people(m,"weekGuest","同享器者"));
         m.divider(card);
-        m.option(card,"达到上限时改送",guest(m,m.val("weekExtra")),()->people(m,"weekExtra","备用器者"));
+        m.option(card,"无法再突破时改送",guest(m,m.val("weekExtra")),()->people(m,"weekExtra","备用器者"));
         if(!m.val("weekExtra").isEmpty()){
           m.divider(card);m.option(card,"清除备用器者","",()->save(m,"weekExtra",""));
         }
+        m.divider(card);
+        TextView hint=m.secondary("还差件数时，达标自动突破并继续送给同一位。突破上限 "+FavorPromotion.limit(m.p)+" 级，可在「培养」调整。",13);
+        m.pad(hint,14,10);card.addView(hint);
       }else if(i==1)m.option(card,"合成物资",value,()->recipe(m));
       else if(i==2)m.option(card,"升级器者",value,()->people(m,"weekHero","升级器者"));
       else if(i==3)m.option(card,"升级装备",target.isEmpty()?"填写完整装备名":value,()->input(m,"升级装备","weekGear"));

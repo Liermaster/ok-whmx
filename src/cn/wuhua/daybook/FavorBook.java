@@ -64,24 +64,26 @@ final class FavorBook {
   static Progress progress(WeeklyActions a)throws Exception{
     Runner r=a.r;
     if(!a.sharePage())return null;
-    // The strip moves with the relationship node. The last digit can be clipped
-    // in the full-screen OCR when the background is dark.
-    Progress best=null;
+    // The strip moves with the node. One crop can clip the last digit of the
+    // cost, another can include a background stroke as an extra digit. Prefer
+    // a verified cost, but never resolve disagreement about the level or XP.
+    Progress seen=null,verified=null;
     Rect lastNode=r.v.anchored(new Rect(680,580,993,685),640,720);
     for(Rect rect:new Rect[]{new Rect(40,501,986,691),Runner.ALL,lastNode}){
-      if(rect==lastNode&&best!=null&&best.level!=9)continue;
+      if(rect==lastNode&&seen!=null&&seen.level!=9)continue;
       for(Ocr.Word w:r.v.words(rect)){
         if(w.box.centerX()>990||w.box.centerY()<491)continue;
         Progress value=parse(w.text);
         if(value==null)continue;
-        if(best==null){best=value;continue;}
-        if(value.level!=best.level||value.current!=best.current)return null;
-        String old=""+best.limit,next=""+value.limit;
-        if(next.startsWith(old))best=value;
-        else if(!old.startsWith(next))return null;
+        if(seen!=null&&(value.level!=seen.level||value.current!=seen.current))return null;
+        seen=value;
+        Progress valid=FavorGain.confirmed(value);
+        if(valid!=null)verified=valid;
       }
     }
-    return best;
+    // Preserve the distinction between an unreadable cost and a missing strip
+    // when checking the final promotion. Action callers still require confirmed().
+    return verified!=null?verified:seen;
   }
 
   int badge()throws Exception{return badge(a);}
@@ -123,6 +125,27 @@ final class FavorBook {
     Point point=r.v.anchored(335,622,0,720);
     String crop=RoleLabel.at(r.v,point.x,point.y,298,44);
     if(names.containsKey(crop))return names.get(crop);
+    if(!key.isEmpty()){
+      for(String full:names.keySet())if(full.length()>key.length()&&full.startsWith(key)){
+        // A clipped last character is not another person. Trust only a
+        // complete, independent crop or a second full nameplate on this page.
+        String match="";
+        for(Ocr.Word w:r.v.words(Runner.ALL)){
+          if(!r.v.west.near(w,335,657,84,18))continue;
+          String alt=RoleLabel.key(w.text);
+          if(!alt.startsWith(key)||!names.containsKey(alt))continue;
+          if(!match.isEmpty()&&!match.equals(alt))return "";
+          match=alt;
+        }
+        for(int width:new int[]{198,238}){
+          String alt=RoleLabel.at(r.v,point.x,point.y,width,36);
+          if(!alt.startsWith(key)||!names.containsKey(alt))continue;
+          if(!match.isEmpty()&&!match.equals(alt))return "";
+          match=alt;
+        }
+        return match.isEmpty()?"":names.get(match);
+      }
+    }
     return PublicUpdates.name(name)&&key.equals(crop)?name:"";
   }
   void requireDetail(String expected)throws Exception{
@@ -135,16 +158,21 @@ final class FavorBook {
   }
   // Both home() and company() can be entered from a tea preflight. Unwind one
   // verified page at a time. Do not press a gift or confirmation button.
+  static boolean awakeningPage(Runner r)throws Exception{
+    WeeklyActions a=new WeeklyActions(r);
+    return (a.title("焕彰")||a.title("煥彰"))&&(a.text("焕彰试用")||a.text("焕彰详情")||
+        a.text("进修为")||a.text("焕彰·感闻")||a.text("属性提升")||a.text("已提升至最高"));
+  }
   static Point returnButton(Runner r)throws Exception{
     WeeklyActions a=new WeeklyActions(r);
     FavorOrder order=new FavorOrder(a);
     if(order.dialog())return order.cancel();
-    if(roster(a)||detailPage(a)||a.sharePage()&&a.text("一键选择")&&!a.text("全部清空"))
-      return r.v.anchored(55,32,0,0);
+    if(roster(a)||detailPage(a)||awakeningPage(r)||a.sharePage()&&a.text("一键选择")&&!a.text("全部清空"))
+      return r.pageBack();
     return null;
   }
   void back()throws Exception{
-    r.navigate(r.v.anchored(55,32,0,0));r.sleep(970);r.shot();
+    r.navigate(r.pageBack());r.sleep(970);r.shot();
   }
   Progress readDetail(String name)throws Exception{
     Progress value=openProgress(name);
@@ -167,7 +195,12 @@ final class FavorBook {
       requireDetail(name);
       return null;
     }
-    r.navigate(r.v.anchored(54,197,0,0));r.sleep(1000);r.shot();
+    if(!ViewEntry.open(r,"感应 · "+name,r.v.anchored(54,197,0,0),1000,
+        ()->name.equals(detail())&&badge()!=10?r.v.anchored(54,197,0,0):null,
+        a::sharePage,false)){
+      if(name.equals(detail()))return null;
+      throw new Unconfirmed("未确认 "+name+" 的感应页");
+    }
     Progress value=null;
     // A sparkle crosses the digits periodically. Wait for two clean frames,
     // never fill in an obscured digit or turn a partial reading into a cap.
@@ -212,19 +245,24 @@ final class FavorBook {
       for(Ocr.Word w:new GameReader.Screen(r.v.words(Runner.ALL)).cards())labels.append(w.text);
       String here=labels.toString();
       if(!here.isEmpty()&&here.equals(prev)){
-        r.navigate(r.v.anchored(74,193,0,0));r.sleep(1330);r.shot();
-        requireDetail("");
+        boolean entered=ViewEntry.open(r,"首位器者",r.v.anchored(74,193,0,0),1330,()->{
+          if(!roster()||new FavorOrder(a).dialog())return null;
+          StringBuilder now=new StringBuilder();
+          for(Ocr.Word w:new GameReader.Screen(r.v.words(Runner.ALL)).cards())now.append(w.text);
+          return here.equals(now.toString())?r.v.anchored(74,193,0,0):null;
+        },()->!detail().isEmpty(),true);
+        if(!entered)throw new Unconfirmed("未确认首位器者");
         return;
       }
       prev=here;
-      r.drag(276,437,1110,437,415);r.sleep(910);r.shot();
+      r.listDrag(this::roster,276,437,1110,437,415);r.sleep(910);r.shot();
     }
     throw new Exception("未能回到器者列表开头");
   }
   String next(String previous)throws Exception{
     for(int i=0;i<2;i++){
       requireDetail(previous);
-      r.drag(722,470,253,470,520);r.sleep(1040);r.shot();
+      r.listDrag(()->previous.equals(detail()),722,470,253,470,520);r.sleep(1040);r.shot();
       String here="";
       for(int frame=0;frame<5;frame++){
         if(frame>0){r.sleep(310);r.shot();}

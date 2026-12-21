@@ -105,7 +105,7 @@ final class EventCombat {
     List<String> todo=order(r.p);
     r.stage("自动活动","打开"+EventBoard.MAP);
     board.enter(false);
-    EventHistory history=new EventHistory(r.store,r.p,board.reader.editions.get(EventBoard.EVENT));
+    EventHistory history=new EventHistory(r.store,r.p,board.reader.editions.get(EventBoard.EVENT),r.scope.owns(r));
     int completed=0;
     for(String stage:todo){
       int t=EventBoard.tab(stage);
@@ -116,8 +116,8 @@ final class EventCombat {
       r.submit(p.start);
       gains.submitted();
       fight(stage);
-      history.remember(stage);
-      history.save();
+      if(r.scope.owns(r)){history.remember(stage);history.save();}
+      else r.log("未核对账号，通关结果只保留在本次执行记录");
       completed++;
       r.log("活动 · "+stage+" 已完成结算");
     }
@@ -139,7 +139,7 @@ final class EventCombat {
       TrialScreen.Auto mode=battle.auto();
       if(battle.deploy()&&!deployed){
         r.progress(stage+" · 开始作战");
-        r.touch(battle.edge(1162,679,1280,720));deployed=true;r.sleep(1500);continue;
+        r.checkedTouch(battle.edge(1162,679,1280,720));deployed=true;r.sleep(1500);continue;
       }
       if(!battle.deploy() && mode!=TrialScreen.Auto.UNKNOWN){
         seen=r.elapsed();started=true;
@@ -167,7 +167,7 @@ final class EventCombat {
   }
   void settle(String stage)throws Exception{
     r.progress(stage+" · 确认结算");
-    if(!Store.accountKey(r.p).isEmpty()){
+    if(r.scope.owns(r)&&!Store.accountKey(r.p).isEmpty()){
       r.sleep(1100);r.watch(); // Wait for the last portrait to finish sliding in.
       if(won())gains.collect(EventSquad.read(r.p,EventBoard.tab(stage)));
     }

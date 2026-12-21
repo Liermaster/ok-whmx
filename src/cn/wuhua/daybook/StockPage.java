@@ -269,7 +269,8 @@ public final class StockPage extends DashboardUi {
   }
 
   boolean current(JSONObject row) {
-    return row != null && row.optBoolean("confirmed") && row.optLong("observed") == lastScan;
+    return row != null && row.optBoolean("confirmed") && !row.has("delta")
+        && (row.optLong("observed") == lastScan || row.has("source"));
   }
 
   void render() {
@@ -277,6 +278,15 @@ public final class StockPage extends DashboardUi {
     status();
     int count = 0;
     List<Stock.Item> ordered = new ArrayList<>(stock.items);
+    List<String> groups=new ArrayList<>(stock.types);
+    if(!edit){
+      groups.add("培养与结算");
+      Set<String> known=new HashSet<>();
+      for(Stock.Item item:ordered)known.add(item.name);
+      for(Iterator<String> it=records.keys();it.hasNext();){
+        String name=it.next();if(!known.contains(name))ordered.add(new Stock.Item(name));
+      }
+    }
     ordered.sort(
         (a, b) -> {
           JSONObject x = records.optJSONObject(a.name), y = records.optJSONObject(b.name);
@@ -295,7 +305,7 @@ public final class StockPage extends DashboardUi {
           }
           return cmp == 0 ? Integer.compare(a.rank, b.rank) : cmp;
         });
-    for (String g : stock.types) {
+    for (String g : groups) {
       LinearLayout card = null;
       for (Stock.Item item : ordered) {
         if (!item.type.equals(g)) continue;
@@ -327,17 +337,24 @@ public final class StockPage extends DashboardUi {
           LinearLayout label = column();
           label.addView(text(item.name, 16, true));
           String value = rec == null ? "" : rec.optString("value");
+          boolean calculated=rec!=null&&rec.has("delta")&&rec.optBoolean("confirmed");
           if (rec != null) {
-            if (!value.isEmpty()) {
+            if(rec.has("source")){
+              int change=rec.optInt("delta");
+              String amount=change==0?"":(change>0?" +":" ")+change;
+              space(label,3);
+              label.addView(secondary(rec.optString("source")+amount+"  ·  "+when(rec,"attempted"),12));
+            }
+            if (!value.isEmpty()&&(!current(rec)||!rec.has("source"))) {
               space(label, 3);
               label.addView(
                   secondary(
-                      (rec.optBoolean("absent") ? "确认未持有  " : "上次读到  ") + when(rec, "observed"),
+                      (calculated?"按变动推算  ":rec.optBoolean("absent") ? "上次未持有  " : "上次读到  ") + when(rec, "observed"),
                       12));
             }
             if (!current(rec)) {
               space(label, 3);
-              TextView missed = secondary(rec.optLong("attempted") < lastScan ? "本次未查到此项" : "本次未确认  " + when(rec, "attempted"), 12);
+              TextView missed = secondary(rec.has("source")?(rec.optBoolean("pending")?"变动待核对":rec.has("delta")?"变动已确认 · 余额待实读":"余额待核对"):rec.optLong("attempted") < lastScan ? "本次未查到此项" : "本次未确认  " + when(rec, "attempted"), 12);
               missed.setTextColor(amber);
               label.addView(missed);
             }
@@ -346,7 +363,7 @@ public final class StockPage extends DashboardUi {
           space(row, 7);
           TextView balance =
               text(
-                  value.isEmpty() ? (rec == null ? "待识别" : "未读到") : Stock.display(value),
+                  value.isEmpty() ? (rec == null ? "待识别" : "未读到") : (calculated?"约 ":"")+Stock.display(value),
                   value.isEmpty() ? 14 : 20,
                   true);
           balance.setTextColor(current(rec) ? brand : muted);

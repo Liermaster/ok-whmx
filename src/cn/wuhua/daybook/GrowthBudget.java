@@ -16,6 +16,9 @@ final class GrowthBudget {
     if(!steps.isEmpty())body.append(steps.trim()).append("\n\n");
     body.append("材料  ·  需要 / 持有 / 缺少\n");
     for(Map.Entry<String,Integer> e:plan.need.entrySet()){
+      if(plan.uncertain.contains(e.getKey())){
+        body.append(e.getKey()).append("　").append(e.getValue()).append(" / 待核对 / —\n");continue;
+      }
       int stock=plan.stock.getOrDefault(e.getKey(),0),count=e.getValue();
       if(count>0)body.append(e.getKey()).append("　").append(count).append(" / ").append(stock)
           .append(" / ").append(Math.max(0,count-stock)).append("\n");

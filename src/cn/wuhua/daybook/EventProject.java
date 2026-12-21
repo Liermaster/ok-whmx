@@ -7,6 +7,22 @@ import org.json.*;
 
 final class EventProject {
   static void draw(Main m){
+    SeasonBook b=new SeasonBook(m.store,m.p);
+    if(b.differentBoard()){
+      m.heading(m.content,b.live()?b.name():"请检查新一期活动");
+      SeasonProject.status(m,m.content);
+      if(!b.live())return;
+      String detail=GameData.prefs(m.store).getString("eventDetails","");
+      if(detail.startsWith(b.name())){
+        m.heading(m.content,"本期关卡与掉落");
+        LinearLayout card=m.card(m.content);
+        m.option(card,"查看已核实的关卡","可在日常队列的清体力设置中选择已开放的速通关卡",()->EventReport.open(m,null,detail));
+      }else{
+        m.space(m.content,12);
+        m.content.addView(m.secondary("检查活动更新后显示本期已核实的战斗关卡和掉落。",14));
+      }
+      return;
+    }
     try{
       draw(m,new EventHistory(m.store,m.p,m.game.editions.get(EventBoard.EVENT)));
     }catch(JSONException ex){
@@ -15,7 +31,8 @@ final class EventProject {
     }
   }
   static String summary(Main m){
-    return summary(m.p);
+    SeasonBook b=new SeasonBook(m.store,m.p);
+    return b.differentBoard()?b.summary():summary(m.p);
   }
   static String summary(JSONObject p){
     try{return "实战 "+EventCombat.order(p).size()+" 关 · "+(p.optBoolean("eventMedicine",false)?"缺体力时使用体力药":"不自动补充体力");}
@@ -50,7 +67,7 @@ final class EventProject {
   static void draw(Main m,EventHistory history)throws JSONException{
     m.space(m.content,12);
     m.heading(m.content,"山河育灵 · 持正护法");
-    m.content.addView(m.secondary("请核对当前游戏账号。已通过的关卡会重打。六人或顺序不符时会调整游戏内编队。",14));
+    m.content.addView(m.secondary("使用当前游戏账号，已过关也会重打。可能调整编队。从主页核对唯一昵称后才会使用体力药、保存账号进度。",14));
     m.space(m.content,10);
     LinearLayout auto=m.row(m.card(m.content));
     m.pad(auto,14,3);
@@ -63,6 +80,7 @@ final class EventProject {
     m.touchable(auto,0,10,false,medicine::performClick);
     m.space(m.content,10);
     m.content.addView(m.action("检查活动更新",R.drawable.ui_search,false,m::checkEvents));
+    SeasonProject.status(m,m.content);
     JSONArray rows=history.board.optJSONArray("rows");
     if(rows==null)rows=new JSONArray();
     if(rows.length()==0){

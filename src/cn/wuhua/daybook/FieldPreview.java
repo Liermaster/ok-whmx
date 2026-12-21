@@ -14,6 +14,24 @@ final class FieldPreview {
     return r.has("fieldMapTitle") || r.menu(new Rect(64, 5, 220, 68), "通识外勤") != null;
   }
 
+  // Do not search the full image for “领取”. The lower-left map button
+  // is still visible behind the reward sheet, even during its animation.
+  static Point receive(Runner r) throws Exception {
+    Rect box=r.v.anchored(new Rect(492,495,783,637),640,360);
+    Point p=r.v.match("fieldCollect",box);
+    if (p==null) p=r.v.match("lingqu_waiqin2",box);
+    if (p==null) p=r.v.text("领取",box,true);
+    if (p==null || Math.abs(p.x-640)>64*r.v.unitX()) return null;
+    return p;
+  }
+
+  static Point ready(Runner r) throws Exception {
+    if (!map(r)) return null;
+    Point p=r.first(CONTROLS,"@fieldReady","=一键领取");
+    if(p==null || receive(r)!=null) return null;
+    return p;
+  }
+
   static boolean running(Runner r) throws Exception {
     if (!map(r)) return false;
     if (r.menu(CONTROLS, "统一召回", Arrays.asList("统一外勤", "统一召回", "一键领取")) != null) return true;

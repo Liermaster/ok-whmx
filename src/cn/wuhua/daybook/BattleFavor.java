@@ -75,13 +75,12 @@ final class BattleFavor {
     }
     if(index==null&&party.size()==6)return;
     r.progress("速通 · 核对感应器者姓名");
-    r.navigate(adjust);
-    Point cancel=null;
-    for(int i=0;i<6&&cancel==null;i++){
-      r.sleep(i==0?660:330);r.watch();
-      cancel=cancelAdjustment(r);
-    }
-    if(cancel==null){
+    boolean entered=ViewEntry.open(r,"速通器者调整",adjust,660,()->{
+      if(SweepPreview.locate(r)==null||text("速通战斗",new Rect(260,117,592,218))==null)return null;
+      return text("调整",new Rect(344,484,469,546));
+    },()->cancelAdjustment(r)!=null,false);
+    Point cancel;
+    if(!entered){
       if(SweepPreview.locate(r)!=null&&text("调整",new Rect(344,484,469,546))!=null)return;
       throw new Exception("未确认速通器者调整页，未提交速通");
     }

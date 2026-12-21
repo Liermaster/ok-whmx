@@ -251,6 +251,13 @@ public final class PublicUpdates extends JobService {
         && !s.matches(".*(?:待补|待填|未知|暂无|[<>{}|]).*");
   }
 
+  static final class Pages {
+    private final Set<String> seen=new HashSet<>();
+    void visit(String cursor)throws IOException{
+      if(seen.size()>=32||!seen.add(cursor))throw new IOException("资料分页重复或超过 32 页，保留原数据");
+    }
+  }
+
   static void teas(
       JSONObject people,
       JSONObject revs,
@@ -270,7 +277,9 @@ public final class PublicUpdates extends JobService {
     }
     ArrayList<String> changed = new ArrayList<>();
     String cursor = "";
+    Pages progress=new Pages();
     do {
+      progress.visit(cursor);
       List<String> args =
           new ArrayList<>(
               Arrays.asList(
@@ -394,8 +403,16 @@ public final class PublicUpdates extends JobService {
           "DAYBOOK_DATA", "品茗资料: " + e.getClass().getSimpleName() + " " + e.getMessage());
       issues.add("品茗资料");
     }
+    int nodes=0;
+    try {
+      nodes=GrowthData.sync(s,roster);
+      successes++;
+    } catch(Exception e) {
+      issues.add("考核材料");
+      android.util.Log.w("DAYBOOK_DATA","考核资料更新失败 "+e.getClass().getSimpleName());
+    }
     long time = System.currentTimeMillis();
-    String status = issues.isEmpty() ? "公告、器者和品茗资料已核对" : "暂未读到" + String.join("、", issues);
+    String status = issues.isEmpty() ? "已核对公告、器者、品茗和培养资料 · 新增 "+nodes+" 个材料节点" : "暂未读到" + String.join("、", issues);
     android.content.SharedPreferences.Editor edit =
         GameData.prefs(s)
             .edit()

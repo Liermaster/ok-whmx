@@ -39,6 +39,18 @@ final class EventMedicine {
         r.first(Runner.MODAL,"是否购买","购买补充","确认购买","灰珀库存","购买体力")!=null;
   }
   int current()throws Exception{return number(line(745,297,842,361));}
+  boolean selectedRowClipped()throws Exception{
+    // The panel remembers a fractional scroll after a refill. A visible
+    // highlight with the minus/count cut off is never proof of one dose.
+    return active()&&!paying()&&red(982,573)&&GAIN.matcher(line(832,425,1033,460)).matches()
+        &&light(437,214)&&!light(283,197);
+  }
+  static Point cancelForAccount(Runner r)throws Exception{
+    if(r.first(r.v.anchored(new Rect(229,112,562,180),640,360),"活力值药剂","购买活力值")==null)return null;
+    EventMedicine m=new EventMedicine(r);
+    if(!m.active()||m.paying()||m.current()<0)return null;
+    return m.at(674,573);
+  }
 
   static final class Dose {
     int row=-1,stock,before,after;
@@ -79,10 +91,19 @@ final class EventMedicine {
   void useOne(String stage,int before,int price)throws Exception{
     Dose last=null;
     boolean tapped=false;
-    for(int i=0;i<12;i++){
+    int restored=0;
+    for(int i=0;i<18;i++){
       r.sleep(i==0?680:380);r.shot();
       if(paying())throw new Exception(stage+" 体力不足，已停止，未购买体力");
       Dose d=read();
+      if(d==null&&i>=2&&restored<2&&active()&&!paying()&&
+          (selectedRowClipped()||i>=5&&red(982,573))){
+        restored++;last=null;
+        r.progress("药剂数量被遮挡，重新定位列表顶部");
+        Point from=at(398,245),to=at(398,492);
+        r.scrollList(()->active()&&!paying(),()->r.drag(from.x,from.y,to.x,to.y,590));
+        r.sleep(650);continue;
+      }
       if(d==null||!d.same(last)){last=d;continue;}
       if(d.before>=price){
         r.navigate(d.selected?at(674,573):at(1140,358));
@@ -93,12 +114,21 @@ final class EventMedicine {
       if(d.before!=before && d.before!=before+1)throw new Exception("体力和战前读数不符，未用药");
       if(!d.selected){
         if(tapped)continue;
-        tapped=true;last=null;
+        last=null;
         r.navigate(at(357,237+104*d.row));
+        tapped=!r.navigationDeferred;
         continue;
       }
       r.progress(stage+" · 使用 1 份体力药，恢复 "+(d.after-d.before)+" 点");
-      r.submit(at(927,574));
+      if(!r.scope.owns(r)||r.scope.mode==RunScope.Mode.INSPECT)throw new Exception("账号状态已变化，未使用体力药");
+      try{
+        r.verifiedSubmit(at(927,574),null,at(290,202+104*d.row),at(794,329),
+            at(965,323),at(930,443),at(311,148));
+      }catch(FrameGuard.NotSent veto){
+        last=null;
+        r.progress("用药手势未发出，重新核对药剂及恢复量");
+        continue;
+      }
       waitForReturn(stage,d.after);
       return;
     }

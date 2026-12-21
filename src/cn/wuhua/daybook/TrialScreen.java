@@ -8,6 +8,12 @@ import org.json.*;
 /** Colour samples of controls, independent of seasonal artwork and character names. */
 final class TrialScreen {
   final Vision v;
+  final TargetLocator.Marks marks=new TargetLocator.Marks(this);
+  Point button(String name,int x,int y,int px,int py)throws Exception{
+    Point p=marks.at(name,x,y,px,py,23);
+    if(p==null||!Vision.ALL.contains(p.x,p.y))throw new Exception("试炼按钮未定位，未点击");
+    return p;
+  }
   final Map<String,Marker> refs=new HashMap<>();
 
   static final class Marker {
@@ -43,24 +49,41 @@ final class TrialScreen {
   Point pos(int x,int y) {return v.anchored(x,y,640,360);}
   int color(int x,int y) {
     Point p=pos(x,y);
-    return v.pixels[p.y*1280+p.x];
+    return Vision.ALL.contains(p.x,p.y)?v.pixels[p.y*1280+p.x]:0;
   }
 
   // Look for a small translation around the projected control. Keep RGB differences
   // so a dimmed button behind a modal can't pass as the foreground action.
   // Full-width phone builds can inset the HUD without moving the board.
   // Calibrate only on distinctive controls, then apply the same inset to taps.
-  private int inset,viewWidth,viewHeight;
+  private int inset,viewWidth,viewHeight,lastMargin=-1;
+  private Bitmap gridFrame;
+  private TrialGrid grid;
+  TrialGrid grid(){
+    if(gridFrame!=v.image){
+      gridFrame=v.image;
+      TrialGrid next=new TrialGrid(this);
+      grid=next.locate()?next:null;
+    }
+    return grid;
+  }
+  void resetEdge(){
+    if(viewWidth!=v.viewW||viewHeight!=v.viewH||lastMargin!=v.margin()){
+      viewWidth=v.viewW;viewHeight=v.viewH;lastMargin=v.margin();
+      inset=Math.round(lastMargin/v.unitX());scores.clear();
+    }
+  }
   private Bitmap lastFrame;
   private final Map<String,Integer> scores=new HashMap<>();
   Point edge(int x,int y,int px,int py){
-    return v.anchored(x+(px==1280?-inset:inset),y,px,py);
+    resetEdge();
+    return v.rawAnchor(x+(px==1280?-inset:px==0?inset:0),y,px,py);
   }
   int error(String key,int dx,int dy){
     Marker m=refs.get(key);
     if(m.px==640||!refs.containsKey("trialSection")||v.unitX()>.985f||dx!=0||dy!=0)
       return sample(key,dx,dy);
-    if(viewWidth!=v.viewW||viewHeight!=v.viewH){inset=0;viewWidth=v.viewW;viewHeight=v.viewH;}
+    resetEdge();
     if(lastFrame!=v.image){scores.clear();lastFrame=v.image;}
     if(scores.containsKey(key))return scores.get(key);
     int sign=m.px==0?1:-1;
@@ -72,7 +95,7 @@ final class TrialScreen {
     boolean anchor=key.equals("training")||key.equals("deploy")||key.equals("prize")||key.equals("start")||
         key.equals("pause")||key.equals("title")||key.equals("prep");
     if(anchor&&best>23){
-      int max=Math.min(110,Math.round(640/v.unitX()-640));
+      int max=Math.round(640/v.unitX()-640);
       for(int shift=4;shift<=max;shift+=4){
         int n=sample(key,shift*sign,0);
         if(n<best){best=n;margin=shift;}
@@ -84,8 +107,41 @@ final class TrialScreen {
     scores.put(key,best);
     return best;
   }
+  // Edge controls can be outside a centred board. Two separated marks must
+  // agree on the same offset. Refuse two equally plausible copies.
+  private Bitmap edgeFrame;
+  private boolean aligned;
+  boolean alignRight(String top,String bottom){
+    if(v.unitX()>.985f)return true;
+    if(v.image==edgeFrame)return aligned;
+    edgeFrame=v.image;aligned=false;
+    int current=Math.round(v.rightMargin()/v.unitX());
+    int max=Math.round(640/v.unitX()-640);
+    int best=255,other=255,offset=0;
+    for(int step=-2;step<=max/5;step++){
+      int d=step==-2?current:step==-1?max:5*step;
+      int a=sample(top,current-d,0);
+      if(a>25)continue;
+      int b=sample(bottom,current-d,0);
+      if(b>25)continue;
+      int score=a+b;
+      if(score<best){
+        if(Math.abs(offset-d)>18)other=Math.min(other,best);
+        offset=d;best=score;
+      }else if(Math.abs(offset-d)>18)other=Math.min(other,score);
+    }
+    if(best==255){
+      // The caller may still find a small common translation, using its own marks.
+      return aligned=true;
+    }
+    if(other<=best+5)return false;
+    v.rightMargin(Math.round(offset*v.unitX()));aligned=true;
+    return true;
+  }
   private int sample(String key,int dx,int dy) {
     Marker m=refs.get(key);
+    if(!refs.containsKey("trialSection")&&m.px!=640)
+      dx+=m.px==0?Math.round(v.margin()/v.unitX()):-Math.round(v.rightMargin()/v.unitX());
     float ux=v.unitX(),uy=v.unitY();
     int best=255, range=3;
     int[] offsets=new int[m.x.length];
@@ -109,13 +165,58 @@ final class TrialScreen {
     return best;
   }
 
-  boolean has(String key){return error(key,0,0)<=23;}
+  boolean has(String key){
+    if(!refs.containsKey(key))return false;
+    if(error(key,0,0)<=23)return true;
+    switch(key){
+      case "start":case "confirm":case "deploy":case "dialOK":
+        return marks.offset(key,23)!=null;
+      default:return false;
+    }
+  }
   boolean rewards(){return has("reward");}
-  boolean overview(){return has("prize") && !rewards() && !has("quick");}
-  boolean roster(){return has("quick") && has("rules");}
+  private Bitmap quickFrame;
+  private Point quickPoint;
+  Point quick(){
+    if(quickFrame!=v.image){
+      quickFrame=v.image;quickPoint=null;
+      if(has("quick"))quickPoint=pos(831,71);
+      else if(v.unitX()<.985f&&has("rules")){
+        int spread=Math.round(640/v.unitX()-640)+22;
+        int shift=new TrialGrid(this).find("quick",-spread,spread);
+        if(shift!=Integer.MIN_VALUE)quickPoint=pos(831+shift,71);
+      }
+    }
+    return quickPoint;
+  }
+  boolean overview(){return has("prize") && !rewards() && quick()==null;}
+  boolean roster(){return quick()!=null && has("rules");}
   boolean fullRoster(){
     // Filled cards have a pale name strip. Use its background, not the level
     // badge, the printed name, or how many eligibility rules this season has.
+    if(v.unitX()<.985f) {
+      // Count contiguous name bands in the actual roster pane. Require all
+      // twelve filled cards in addition to the unlocked start control.
+      Point q=quick();
+      if(q==null)return false;
+      int total=0,limit=v.middle.localX(q.x)+84;
+      for(int y:new int[]{361,675}){
+        int span=0,hole=0;
+        for(int x=v.middle.localX(v.leftX(6));x<=limit;x++){
+          int n=0;
+          for(int j=-10;j<=10;j+=3){
+            int c=color(x,y+j);
+            if(Color.red(c)>155&&Color.green(c)>155&&Color.blue(c)>145)n++;
+          }
+          if(n>=3&&x<limit){span+=1+hole;hole=0;}
+          else if(span>0 && (x==limit||++hole>3)){
+            if(span>=72&&span<=160)total++;
+            span=hole=0;
+          }
+        }
+      }
+      return total==12;
+    }
     for(int i=0;i<12;i++){
       int light=0;
       int x=85+Math.round(148.5f*(i%6)),y=i<6?361:675;
@@ -127,11 +228,7 @@ final class TrialScreen {
     }
     return true;
   }
-  boolean picker(){
-    // The floating progress panel can cover the sort controls during a swipe.
-    // The two distinct buttons at the bottom and trial rules heading stay visible.
-    return has("tick") && (has("filter") || (has("rules") && has("rosterCancel")));
-  }
+  boolean picker(){return grid()!=null;}
   // The rule heading stays visible, while the rules and level limits change.
   boolean trialPicker(){return picker() && (has("rules") || has("title"));}
   boolean field(){return has("field") && (has("enable") || has("disable"));}

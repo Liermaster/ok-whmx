@@ -39,6 +39,16 @@ final class ResearchProject {
     m.content.addView(m.secondary("猼訑·噩魇 · 普通　/　初始方向　破军", 15));
     m.space(m.content, 8);
     m.content.addView(m.secondary("小憩 → 小憩 → 天敌 → 小憩 → 导入 → 恶徒 → 导入 → 天敌 → 恶徒 → 小憩 → 交换 → 首领", 14));
+    m.space(m.content, 10);
+    LinearLayout exchange=m.card(m.content), row=m.row(exchange);
+    m.pad(row,14,10);
+    boolean compare=m.p.optBoolean("researchCompareCards",false);
+    m.stretch(row,m.text("第 11 站 · 自动择优置换奇策",15,true));
+    Switch toggle=m.toggle("自动择优置换奇策",compare,on->WeeklyProject.save(m,"researchCompareCards",on));
+    toggle.setEnabled(!m.active());row.addView(toggle);
+    m.touchable(row,0,8,false,toggle::performClick);
+    TextView note=m.secondary(compare?"核对清单后比较新旧奇策，保留受保护的破军奇策。":"直接放弃置换，保留现有奇策。",13);
+    m.pad(note,14,8);exchange.addView(note);
     m.heading(m.content, "出战与导入顺序");
     LinearLayout slots = m.card(m.content);
     String[] team = team(m.p);

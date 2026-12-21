@@ -21,13 +21,40 @@ final class CatFinder {
   private final UnderDeskCat underDesk;
   private final TeaSillCat teaSill;
   private final CatSites sites;
+  private final HallCat hall;
   private final CatFace restingFace;
   private final CatCoil curledTail;
   private Point last;
   private Sprite lastSprite;
   private long lastTime;
   private Point tapped;
+  private boolean atWindow;
+  private boolean atBoard,atEdge;
   private long tappedTime;
+  final CatTrack track=new CatTrack();
+  private boolean onShelf;
+  boolean foundOnShelf(){return onShelf;}
+  Point shelfCat(Vision v) {
+    Point p=sites.shelfCat(v.pixels,SystemClock.uptimeMillis()-tappedTime<450?tapped:null,v.unitY()/v.unitX());
+    onShelf=p!=null;
+    return p;
+  }
+  boolean restingPose(){return atWindow||atBoard||atEdge||onShelf;}
+  Point reacquire(Vision v,long stamp)throws Exception{
+    if(hall!=null){
+      Point planter=CatLookout.planterCat(v);
+      if(planter!=null)return planter;
+    }
+    // A validated sprite near its previous position is cheap to identify.
+    // The old point is only a search hint and can never be returned by itself.
+    if(last!=null&&lastSprite!=null&&stamp>lastTime&&stamp-lastTime<=650){
+      Rect near=new Rect(last.x-120,last.y-92,last.x+121,last.y+93);
+      Point recent=SystemClock.uptimeMillis()-tappedTime<450?tapped:null;
+      Point next=lastSprite.search(v.pixels,near,recent);
+      if(visible(v.pixels,next))return remember(next,lastSprite,stamp);
+    }
+    return locate(v,stamp);
+  }
 
   static final class Sprite {
     final Vision.Patch patch;
@@ -116,6 +143,7 @@ final class CatFinder {
     underDesk = cover == null ? null : new UnderDeskCat(c);
     teaSill = room.equals("茶室") ? new TeaSillCat(c) : null;
     sites = new CatSites(c,room);
+    hall = room.equals("博览厅") ? new HallCat(c) : null;
     this.restingFace = restingFace;
     this.curledTail = curledTail;
     List<String> keys =
@@ -135,7 +163,7 @@ final class CatFinder {
             ? "catShelf"
             : room.equals("博览厅") ? "catMuseum" : room.equals("办公室") ? "catOffice" : "catTea");
     for (int i = 0; i < changes.length; i++) changes[i] = new Rect();
-    float[] sizes = {1f, .92f, 1.10f, .78f, 1.23f, .65f};
+    float[] sizes = {1f, .92f, 1.10f, .78f, 1.23f, .65f, 1.35f, .85f};
     for (float ignored : sizes) scales.add(new ArrayList<>());
     for (String key : keys) {
       List<Sprite> group = sprites.get(key);
@@ -176,7 +204,23 @@ final class CatFinder {
   boolean coveredSites() { return sites.covered(); }
 
   Point shelfCat(int[] pixels) {
-    return sites.shelfCat(pixels, SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
+    Point p=sites.shelfCat(pixels,SystemClock.uptimeMillis()-tappedTime<450?tapped:null);
+    onShelf=p!=null;
+    return p;
+  }
+
+  boolean foundAtWindow() { return atWindow; }
+
+  Point windowCat(Vision v) {
+    Point reject=SystemClock.uptimeMillis()-tappedTime<450?tapped:null;
+    return windowCat(v.pixels,v.unitY()/v.unitX(),reject);
+  }
+
+  private Point windowCat(int[] pixels,float ratio,Point reject) {
+    Point point=cover==null?null:OfficeSill.locate(pixels,ratio,reject);
+    atWindow=visible(pixels,point);
+    if(atWindow)last=null;
+    return atWindow?point:null;
   }
 
   Point underDeskCat(int[] pixels) {
@@ -189,10 +233,30 @@ final class CatFinder {
         SystemClock.uptimeMillis() - tappedTime < 450 ? tapped : null);
   }
 
+  boolean foundAtBoard() { return atBoard; }
+  boolean foundAtEdge() { return atEdge; }
+
+  Point teaCat(Vision v) {
+    return teaCat(v.pixels, v.unitY()/v.unitX(),
+        SystemClock.uptimeMillis()-tappedTime<450?tapped:null);
+  }
+
+  private Point teaCat(int[] pixels, float ratio, Point reject) {
+    if (teaSill == null) return null;
+    Point board = TeaBoardCat.locate(pixels, ratio, reject);
+    atBoard = board != null;
+    Point edge=atBoard?null:TeaEdgeCat.locate(pixels,ratio,reject);
+    atEdge=edge!=null;
+    if(atEdge)return edge;
+    return atBoard ? board : teaSill.locate(pixels, reject);
+  }
+
   void resetView() {resetView(false);}
 
   void resetView(boolean panning) {
-    sites.resetView(panning);
+    sites.resetView(panning);track.reset();onShelf=false;
+    atWindow=false;
+    atBoard=atEdge=false;
     if (deskJump != null) deskJump.reset();
     if (cover != null) cover.reset();
     last = null;
@@ -203,7 +267,7 @@ final class CatFinder {
   }
 
   void tapped(Point p) {
-    tapped = p;
+    track.reset();tapped = p;
     tappedTime = SystemClock.uptimeMillis();
   }
 
@@ -230,15 +294,28 @@ final class CatFinder {
     previous = true;
   }
 
-  Point locate(int[] pixels, long stamp) {
+  private long motionLayout=-1;
+  private int motionWidth,motionHeight;
+  Point locate(Vision vision, long stamp) {
+    if(motionLayout!=-1&&(motionLayout!=vision.layoutVersion||motionWidth!=vision.viewW||motionHeight!=vision.viewH))resetView();
+    motionLayout=vision.layoutVersion;motionWidth=vision.viewW;motionHeight=vision.viewH;
+    return locate(vision.pixels,stamp,vision.unitY()/vision.unitX());
+  }
+
+  Point locate(int[] pixels, long stamp) {return locate(pixels,stamp,1f);}
+
+  private Point locate(int[] pixels, long stamp,float ratio) {
     long now = SystemClock.uptimeMillis();
     Point reject = now - tappedTime < 450 ? tapped : null;
+    onShelf=false;
+    Point window=windowCat(pixels,ratio,reject);
+    if(window!=null)return window;
     if (teaSill != null) {
-      Point sleeping = teaSill.locate(pixels, reject);
+      Point sleeping = teaCat(pixels,ratio,reject);
       if (sleeping != null) { last = null; return sleeping; }
     }
-    Point shelf = sites.shelfCat(pixels, reject);
-    if (shelf != null) { last = null; return shelf; }
+    Point shelf = sites.shelfCat(pixels, reject,ratio);
+    if (shelf != null) { onShelf=true;last=null;return shelf; }
     if (deskJump != null) {
       Point below = underDesk.locate(pixels, reject);
       if (below != null) { last = null; return below; }
@@ -257,7 +334,8 @@ final class CatFinder {
     }
     Point runner=sites.passingCat(pixels,reject);
     if(runner!=null){last=null;return runner;}
-    Point face = restingFace.locate(pixels, reject);
+    Point face = hall==null ? null : hall.locate(pixels,ratio,reject);
+    if (face==null) face=restingFace.locate(pixels,reject,ratio);
     if (!visible(pixels,face)) face = curledTail.locate(pixels, reject);
     if (!visible(pixels,face)) face = sites.locate(pixels, reject);
     if (visible(pixels,face)) {

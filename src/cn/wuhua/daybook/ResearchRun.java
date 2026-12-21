@@ -14,6 +14,16 @@ final class ResearchRun {
   final String[] team;
   boolean directionChecked, initialReady, rosterSubmitted, ending, lineupChecked;
   int lastShortage, importedMembers = 4;
+  private int repairStep=-1,repairTries,smallestGap=7;
+  void checkRepair(int gap)throws Exception{
+    if(repairStep!=step||gap<smallestGap){
+      repairStep=step;repairTries=0;smallestGap=gap;
+    }
+    if(++repairTries>2)throw new Exception("研学补员两次仍无进展，未再打开编队或开战");
+  }
+  boolean startSent;
+  long startedAt, battleSince;
+  int autoTries;
   boolean roundUnderway, enteredDirection, finalNode, finalBattleSettled;
   boolean firstNodePending;
   boolean seenResearch;
@@ -47,9 +57,23 @@ final class ResearchRun {
   private String runRound() throws Exception {
     r.stage("自动研学", "识别当前游戏位置");
     r.log("自动研学 · 金银纪行 · 普通 · 破军");
+    long runDeadline=now()+45*60_000L;
+    int unsent=0;
     while (true) {
+      long epoch=r.svc.focusEpoch;
+      try {
       r.watch();
+      if(now()>runDeadline)throw new Exception("研学本轮超过等待上限，已停止");
       Page page = s.page();
+      if(page==Page.BATTLE){
+        if(battleSince==0)battleSince=now();
+        if(now()-battleSince>420000)throw new Exception("未核实本场战斗结束，已停止");
+      }else if(page!=Page.UNKNOWN){battleSince=0;autoTries=0;}
+      if(page==Page.MAP||page==Page.ROSTER||page==Page.STATS||page==Page.BATTLE)startSent=false;
+      if(exchange.waitingForMap(page)){
+        r.sleep(300);
+        continue;
+      }
       // Settlement can disappear between two captures, before the usual stabilization delay.
       if (page == Page.SUCCESS) ending = true;
       else if (ending && page != Page.UNKNOWN) return roundFinished();
@@ -70,6 +94,7 @@ final class ResearchRun {
         case JOIN:
         case EXCHANGE:
         case SWAP:
+        case SWAP_LEAVE:
         case SWAP_PICK:
         case FINAL:
         case ELITE:
@@ -109,7 +134,7 @@ final class ResearchRun {
             r.log("自动研学 · 已进入" + name);
           }
         }
-        if (page != Page.ROSTER) rosterSubmitted = false;
+        if (page != Page.ROSTER && page != Page.UNKNOWN) rosterSubmitted = false;
 
         if (page == Page.MAP) {
           exchange.reset();
@@ -136,7 +161,8 @@ final class ResearchRun {
         throw new Exception("页面未响应 · " + r.svc.detail);
       switch (page) {
         case GUIDE:
-          action("从研学见闻返回", 54, 32);
+          r.progress("从研学见闻返回");
+          r.navigate(r.pageBack());
           break;
         case WEEKLY:
           action("收起周常奖励", 640, 638);
@@ -153,12 +179,12 @@ final class ResearchRun {
           break;
         case ROSTER:
           if (rosterSubmitted) {
-            r.xy(1188, 688);
+            r.progress("等待保存编队");
             break;
           }
           if (s.has("battleTraining") || r.txt("培训", new Rect(100, 631, 400, 707)) != null) {
             roster.combat();
-            lineupChecked = true;
+            lineupChecked = false;
           } else if (s.has("counter")) {
             roster.initial();
             initialReady = true;
@@ -172,24 +198,29 @@ final class ResearchRun {
           break;
         case DIRECTION:
           if (!directionChecked) action("核对首领和难度", 1245, 113);
-          else if (!s.has("pojunDir")) action("选择破军方向", 404, 470);
+          else if (s.control("pojunDir")==null) {
+            Point wheel=s.control("directionWheel");
+            if(wheel!=null)action("选择破军方向",wheel.x-Math.round(136*r.v.unitX()),wheel.y+Math.round(146*r.v.unitY()));
+            else r.progress("等待辅助效果方向显示");
+          }
           else {
             enteredDirection = true;
             firstNodePending = true;
             loadingUntil = now() + 9500;
-            action("以破军方向进入地图", 1014, 569);
+            Point entry=s.control("direction");
+            if(entry!=null)action("以破军方向进入地图",entry.x,entry.y);
           }
           break;
         case MAP:
           map();
           break;
         case REPAIR:
-          action("修复节点 · 检查可复活器者", 1042, 517);
+          eventChoice("修复节点 · 检查可复活器者");
           break;
         case REPAIR_RESULT:
           {
             Point ready = r.first(new Rect(870, 515, 1150, 610), "确认", "确定");
-            if (ready != null || s.has("swapDone")) action("确认修复结果", 1035, 558);
+            if(ready!=null)r.touch(ready);else if(s.has("swapDone"))tapRef("确认修复结果","swapDone");
             else {
               Point candidate = r.first(new Rect(640, 233, 1035, 542), team);
               if (candidate != null) r.touch(candidate);
@@ -198,25 +229,28 @@ final class ResearchRun {
           }
         case REST:
           firstNodePending = false;
-          action("驻足小憩 · 休息", 1042, 517);
+          eventChoice("驻足小憩 · 休息");
           break;
         case ENEMY:
         case ELITE:
         case FINAL:
           lineupChecked = false;
           lastShortage = 0;
-          action("进入战前准备", 1042, 517);
+          eventChoice("进入战前准备");
           break;
         case IMPORT:
           joinSubmitted = false;
           importSlot = slot();
-          action("导入" + team[importSlot], 1042, 517);
+          eventChoice("导入" + team[importSlot]);
           break;
         case JOIN:
           join();
           break;
         case EXCHANGE:
-          action("打开等价交换", 1042, 517);
+          eventChoice("打开等价交换");
+          break;
+        case SWAP_LEAVE:
+          exchange.confirmLeave();
           break;
         case SWAP:
           exchange.comparison();
@@ -225,17 +259,16 @@ final class ResearchRun {
           exchange.pick();
           break;
         case PREP:
-          prepareBattle();
+          if(stableBattleControl(Page.PREP,"prepareStart"))prepareBattle();
           break;
         case SHORT_TEAM:
-          // There can be six positions with only four or five imported members.
-          if (!lineupChecked) {
-            action("返回核对上阵器者", 528, 430);
-          } else action("确认使用已导入的队伍", 778, 430);
+          shortage();
           break;
         case DEPLOY:
+          if(!stableBattleControl(Page.DEPLOY,"deploy"))break;
           battleSeen = now();
-          tapRef("布阵完成，开始战斗", "deploy");
+          Point deploy=s.control("deploy");
+          if(deploy!=null){r.progress("布阵完成，开始战斗");r.checkedTouch(deploy);}
           break;
         case BATTLE:
           battle();
@@ -246,13 +279,19 @@ final class ResearchRun {
           break;
         case DRAFT:
           int chosen = cards.draft();
-          action("挑选奇策", chosen, 250);
+          action("挑选奇策", chosen, r.v.middleY(250));
           r.sleep(240);
           r.shot();
           if (s.page() == Page.DRAFT && cards.draft() == chosen) tapRef("确认本轮奇策", "cardOK");
           break;
         case AWARD:
-          if (s.has("cardOK") || s.has("awardConfirm")) tapRef("确认新获得的奇策", "cardOK");
+          Point ok=s.control("cardOK");
+          if(ok==null){
+            Point rail=s.control("awardConfirm");
+            if(rail!=null)ok=r.first(r.v.anchored(new Rect(795,606,994,691),640,360),"=确认","=确定");
+          }
+          if(ok!=null)action("确认新获得的奇策",ok.x,ok.y);
+          else r.progress("等待奇策确认按钮");
           break;
         case SUCCESS:
           tapRef("研学成功，结束本轮", "rollEnd");
@@ -261,10 +300,21 @@ final class ResearchRun {
           recover();
           break;
       }
+      unsent=0;
       r.sleep(page == Page.BATTLE ? 1250 : 440);
+      }catch(FrameGuard.NotSent veto){
+        // A transition can complete while an older control is being reviewed.
+        // Never replay the old coordinates. Re-enter through a fresh page read.
+        r.svc.check(r.token);
+        if(r.svc.focusEpoch!=epoch||++unsent>5)throw veto;
+        r.progress("等待研学页面停稳，重新识别当前步骤");
+        r.log("自动研学 · 原手势未发出，重新核对页面 · "+unsent);
+        r.sleep(480);
+      }
     }
   }
 
+  private int normalTaps,normalUnclear;
   void configureBoss() throws Exception {
     if (!s.targetBoss()) {
       action("返回首领选择", 1245, 113);
@@ -278,26 +328,87 @@ final class ResearchRun {
     if (difficulty == ResearchScreen.Difficulty.OTHER) {
       directionChecked = false;
       initialReady = false;
-      tapRef("选择普通难度", "bossDifficulty");
+      Point first=s.normalTab();
+      if(first==null){
+        if(++normalUnclear>8)throw new Exception("未识别普通难度文字，未切换难度");
+        r.progress("等待普通难度标签显示");return;
+      }
+      long epoch=r.svc.focusEpoch,layout=r.v.layoutVersion;
+      r.sleep(250);r.watch();
+      if(epoch!=r.svc.focusEpoch)throw new DailyService.ScreenChanged();
+      Point fresh=s.normalTab();
+      if(layout!=r.v.layoutVersion||!ScreenGeometry.close(first,fresh,6))return;
+      if(normalTaps>=3)throw new Exception("选择普通后难度没有改变，未开战");
+      r.progress("切换普通难度");
+      r.navigate(fresh);
+      if(!r.navigationDeferred)normalTaps++;
+      r.sleep(530);
+      r.progress("核对首领及已选难度");
       return;
     }
-    if (!initialReady || s.emptyBossSlot()) {
-      if (initialReady && ++lineupRetries > 2) throw new Exception("游戏未保存初始四人编队");
+    normalTaps=normalUnclear=0;
+    if(initialReady&&(s.emptyBossSlot()||s.portraitCount()!=4)){
+      r.progress("等待首领页显示四位初始器者");
+      for(int wait=0;wait<6&&(s.emptyBossSlot()||s.portraitCount()!=4);wait++){
+        r.sleep(565);r.watch();
+        if(s.page()!=Page.BOSS||!s.targetBoss()||s.bossDifficulty()!=ResearchScreen.Difficulty.NORMAL)return;
+      }
+      if(s.emptyBossSlot()||s.portraitCount()!=4)r.log("自动研学 · 首领页仅确认 "+s.portraitCount()+"/4，复核整队");
+    }
+    if (!initialReady || s.emptyBossSlot() || s.portraitCount()!=4) {
+      if (initialReady && ++lineupRetries > 1) throw new Exception("提交 4/4 后首领页仍有空位，未进入研学");
       initialReady = false;
       tapRef("设置初始四位器者", "bossSlots");
       return;
     }
-    directionChecked = true;
-    action("打开辅助效果方向", 1010, 566);
+    Point choose=s.control("bossAction");
+    if(choose==null){r.progress("等待选择辅助效果方向按钮");return;}
+    if(!directionChecked)r.log("自动研学 · 首领页已确认四个初始位均有器者");
+    directionChecked=true;
+    action("打开辅助效果方向",choose.x+Math.round(93*r.v.unitX()),choose.y-Math.round(5*r.v.unitY()));
+  }
+
+  private boolean stableBattleControl(Page page,String key)throws Exception{
+    Point first=page==Page.PREP?s.startButton():s.control(key);
+    if(first==null){r.progress("等待开战控件显示");return false;}
+    r.sleep(160);
+    r.watch();
+    if(s.page()!=page)return false;
+    Point next=page==Page.PREP?s.startButton():s.control(key);
+    return next!=null&&Math.abs(next.x-first.x)<=5&&Math.abs(next.y-first.y)<=5;
+  }
+
+  void shortage()throws Exception{
+    Point first=s.teamButton(lineupChecked);
+    if(first==null){r.progress("等待确认缺员弹窗");return;}
+    r.sleep(190);
+    r.watch();
+    if(s.page()!=Page.SHORT_TEAM)return;
+    Point next=s.teamButton(lineupChecked);
+    if(next==null||Math.abs(first.x-next.x)>5||Math.abs(first.y-next.y)>5)return;
+    r.progress(lineupChecked?"确认使用已导入的队伍":"返回核对上阵器者");
+    r.submit(next);
+    // A transition may leave the dialog visible for a few more frames.
+    for(int i=0;i<8;i++){
+      r.sleep(320);r.watch();
+      if(s.page()!=Page.SHORT_TEAM)return;
+    }
+    throw new Exception("缺员提示仍未关闭，已停止重复点击");
   }
 
   void prepareBattle() throws Exception {
-    if (!s.has("prepareStart")) throw new Exception("未认出战前准备的开始键");
-    if (!lineupChecked) {
+    Point begin=s.startButton();
+    if(begin==null){r.progress("等待战前准备的开始按钮亮起");return;}
+    if(startSent){
+      if(now()-startedAt>12500)throw new Exception("研学已点开始，未收到结果，不重复提交");
+      r.progress("等待战前确认或布阵");return;
+    }
+    {
       // Between import nodes a fifth or sixth open position can legitimately stay empty.
       // On a mid-run start only use the route position or recruits we have actually seen.
       int expected = Math.max(importedMembers, step >= 8 ? 6 : step >= 6 ? 5 : 4);
       int missing = s.missingCombatSlots(expected);
+      if(missing<0){lineupChecked=false;r.progress("有槽位无法确认，等待卡面加载");return;}
       if (missing > 0) {
         // The game briefly paints all six pluses before restoring the portraits.
         if (missing != lastShortage || (missing >= 4 && now() - lastPageAt < 1800)) {
@@ -305,14 +416,31 @@ final class ResearchRun {
           r.progress("等待战前器者载入");
           return;
         }
-        if (!s.has("quick")) throw new Exception("上阵器者不足，未认出快速编队入口");
-        tapRef("补上缺少的已导入器者", "quick");
+        lineupChecked=false;
+        Point quick=s.control("quick");
+        if(quick==null){r.progress("等待快速编队入口");return;}
+        checkRepair(missing);
+        action("补上缺少的已导入器者",quick.x,quick.y);
         return;
       }
     }
-    lineupChecked = true;
-    loadingUntil = now() + 20000;
-    tapRef("开始本场战斗", "prepareStart");
+    int required=Math.max(importedMembers,step>=8?6:step>=6?5:4);
+    lineupChecked=false;
+    long layout=r.v.layoutVersion;
+    ResearchSlots board=new ResearchSlots(s);
+    List<String> names=board.lineup(required,team);
+    r.sleep(220);r.watch();
+    if(layout!=r.v.layoutVersion||s.page()!=Page.PREP||s.missingCombatSlots(required)!=0||!ScreenGeometry.close(begin,s.startButton(),5)){
+      lineupChecked=false;return;
+    }
+    List<String> confirmed=board.lineup(required,team);
+    if(names==null||confirmed==null||!names.equals(confirmed))
+      throw new Exception("研学战前器者姓名与导入名单不符或尚未读清，未开战");
+    repairStep=-1;repairTries=0;smallestGap=7;
+    r.progress("开始本场战斗");
+    r.verifiedSubmit(s.startButton(),null,board.evidence());
+    lineupChecked=true;startSent=true;startedAt=now();
+    loadingUntil = startedAt + 20000;
   }
 
   String roundFinished() throws Exception {
@@ -363,6 +491,13 @@ final class ResearchRun {
     }
   }
 
+  void eventChoice(String label)throws Exception{
+    Point ribbon=s.control("eventAction");
+    if(ribbon==null){r.progress("等待核对节点按钮");return;}
+    Point ref=s.center("eventAction");
+    action(label,ribbon.x+Math.round((1042-ref.x)*r.v.unitX()),ribbon.y+Math.round((517-ref.y)*r.v.unitY()));
+  }
+
   void action(String label, int x, int y) throws Exception {
     android.util.Log.d("WHMX_RESEARCH", label + " (" + x + "," + y + ")");
     r.progress(label);
@@ -370,8 +505,9 @@ final class ResearchRun {
   }
 
   void tapRef(String label, String key) throws Exception {
-    Point p = s.center(key);
-    action(label, p.x, p.y);
+    Point p=s.control(key);
+    if(p==null)throw new Exception("控件位置未确认 · "+label);
+    action(label,p.x,p.y);
   }
 
   int slot() throws Exception {
@@ -454,7 +590,7 @@ final class ResearchRun {
   void pan(boolean forward) throws Exception {
     // A long fast fling can carry both pins past the viewport before the next screenshot.
     int start = forward ? 910 : 565, end = forward ? 565 : 910;
-    r.drag(start, 431, end, 431, 840);
+    r.listDrag(()->s.page()==Page.MAP,start, 431, end, 431, 840);
     r.sleep(680);
   }
 
@@ -465,8 +601,16 @@ final class ResearchRun {
       return;
     }
     if (s.manualBattle() && now() - lastAutoTap >= 1800) {
-      action("开启自动战斗", 1237, 159);
-      lastAutoTap = now();
+      Point target=s.control("manualAuto");
+      if(target==null)target=s.control("auto");
+      if(target==null||s.has("autoEnabled")){r.progress("等待核对战斗托管按钮");return;}
+      r.sleep(160);r.watch();
+      Point again=s.control("manualAuto");
+      if(again==null)again=s.control("auto");
+      if(!ScreenGeometry.close(target,again,5)||!s.manualBattle()||s.has("onDuty")||s.has("autoEnabled"))return;
+      if(++autoTries>3)throw new Exception("未确认托管已开启，不重复点击");
+      action("开启自动战斗",again.x,again.y);
+      lastAutoTap=now();
     } else r.progress("战斗进行中，等待游戏结算");
   }
 
@@ -476,7 +620,7 @@ final class ResearchRun {
     Rect middle = new Rect(300, 171, 1000, 540);
     Point confirm = r.first(middle, "=确认", "=确定");
     if (confirm != null && r.first(middle, "自动战斗", "自动作战", "开启托管") != null) {
-      r.touch(confirm);
+      r.checkedTouch(confirm);
       return;
     }
     if (r.first(middle, "战斗失败", "作战失败", "研学失败") != null) throw new Exception("游戏显示本场失败，研学已停止");
@@ -510,7 +654,7 @@ final class ResearchRun {
     if (battleSeen > 0 && now() - battleSeen < 12000) return;
     Rect title = new Rect(55, 2, 276, 70);
     if (r.first(title, "=研学见闻", "=研学易市", "=图鉴") != null) {
-      r.navigate(r.v.anchored(54,32,0,0));
+      r.navigate(r.pageBack());
       loadingUntil = now() + 2000;
       return;
     }
@@ -523,8 +667,22 @@ final class ResearchRun {
       if (r.successReward()) { r.dismissReward(); return; }
       Point home = TaskRewards.profileExit(r);
       if (home == null && r.first(title, "=任务", "=行会", "=茶室", "=演训", "=商亭", "=征集", "=工作间",
-          "=办公室", "=博览厅", "=派遣公司", "=设置", "=执行", "=物资库", "=运营活动", "=品茗") != null) {
+          "=办公室", "=博览厅", "=派遣公司", "=设置", "=执行", "=物资库", "=装备养成", "=运营活动", "=品茗") != null) {
         home = r.first(Runner.TOP,"@zhuye","@zhuye1","@zhuye2","@readEventBack");
+      }
+      if(home==null)home=FavorBook.returnButton(r);
+      if(home==null&&r.exact("物资库",title)!=null){
+        WeeklyActions actions=new WeeklyActions(r);
+        if(actions.exact("强化",907,574,45,24)!=null&&actions.text("副属性"))
+          home=r.v.middle.at(1190,360);
+      }
+      if(home==null){
+        SeasonSight sight=new SeasonSight(r.v);
+        String name=sight.title();
+        if(!name.isEmpty()&&!sight.dialog()&&sight.wallet()!=null&&
+            (sight.cards().size()>=2||sight.until()>0&&EventLayout.overview(r.v.analyze().event()))){
+          home=r.pageBack();r.progress("从"+name+"返回，准备进入研学");
+        }
       }
       if (home != null) {
         r.navigate(home);

@@ -69,12 +69,12 @@ final class SweepRegion {
         continue;
       }
       if (pans>=35) break;
-      if (pans<3) r.swipe(310,225,1030,595);
+      if (pans<3) r.listSwipe(()->inChapter(chapter)&&resource()==null,310,225,1030,595);
       else {
         int n=pans-3;
-        if (n%8==7) r.swipe(644,545,644,239);
-        else if ((n/8)%2==0) r.swipe(1060,402,295,402);
-        else r.swipe(295,402,1060,402);
+        if (n%8==7) r.listSwipe(()->inChapter(chapter)&&resource()==null,644,545,644,239);
+        else if ((n/8)%2==0) r.listSwipe(()->inChapter(chapter)&&resource()==null,1060,402,295,402);
+        else r.listSwipe(()->inChapter(chapter)&&resource()==null,295,402,1060,402);
       }
       pans++;
       r.sleep(360);

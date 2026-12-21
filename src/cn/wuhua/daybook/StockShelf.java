@@ -32,10 +32,12 @@ final class StockShelf {
 
   static final class Cell {
     final int col, y;
+    int x;
     String key, name;
 
     Cell(int c, int row) {
       col = c;
+      x=414+c*150;
       y = row;
     }
   }
@@ -55,7 +57,7 @@ final class StockShelf {
         + Math.abs((a & 255) - (b & 255));
   }
 
-  private int match(int[] pix, Cell cell, int group) {
+  private int match(int[] pix, Cell cell, int group,int stride) {
     int best = 46, second = 90, bestId = -1;
     for (int k = 0; k < refs.size(); k++) {
       Art a = refs.get(k);
@@ -63,20 +65,20 @@ final class StockShelf {
       int lowest = 90;
       for (int dy = -6; dy <= 6; dy++)
         for (int dx = -2; dx <= 2; dx++) {
-          int start = (cell.y - 40 + dy) * 1280 + 364 + 150 * cell.col + dx;
+          int start = (cell.y - 40 + dy) * stride + 364 + 150 * cell.col + dx;
           int rough = 0;
           for (int i = 2; i < W * H; i += 19)
-            rough += diff(a.colors[i], pix[start + (i / W) * 5120 + (i % W) * 4]);
+            rough += diff(a.colors[i], pix[start + (i / W) * stride * 4 + (i % W) * 4]);
           if (rough > 26 * 83) continue;
           // The central emblem distinguishes cards with identical rarity rings.
           int center = 0;
           for (int y = 4; y < 16; y++)
             for (int x = 6; x < 19; x++)
-              center += diff(a.colors[y * W + x], pix[start + y * 5120 + x * 4]);
+              center += diff(a.colors[y * W + x], pix[start + y * stride * 4 + x * 4]);
           if (center > 12 * 13 * 56) continue;
           int sum = 0, at = 0;
           for (int y = 0; y < H && sum < lowest * W * H; y++)
-            for (int x = 0; x < W; x++) sum += diff(a.colors[at++], pix[start + y * 5120 + x * 4]);
+            for (int x = 0; x < W; x++) sum += diff(a.colors[at++], pix[start + y * stride * 4 + x * 4]);
           lowest = Math.min(lowest, sum / (W * H));
         }
       if (lowest < best) {
@@ -97,15 +99,73 @@ final class StockShelf {
     return true;
   }
 
+  // Measure occupied columns from card silhouettes, including additional
+  // columns made visible by the game's adaptive layout. Do not count the
+  // vertical category menu, scroll thumb, or a cut-off edge as an item.
+  static List<Integer> columns(Vision v) {
+    List<Integer> found=new ArrayList<>();
+    float unit=v.unitX();
+    int start=-1,last=-1;
+    int end=1280-v.margin()-Math.round(12*unit);
+    for(int x=v.leftX(315);x<=end;x++){
+      int dark=0;
+      for(int y=124;y<625;y+=5)if(light(v.pixels[v.middleY(y)*1280+x])<155)dark++;
+      if(dark>=17){if(start<0)start=x;last=x;}
+      if(start>=0&&(x-last>=5*unit||x==end)){
+        float width=(last-start+1)/unit;
+        int center=(last+start)/2;
+        if(width>96&&width<130&&center>=v.leftX(360)&&center<1280-59*unit)found.add(center);
+        start=-1;
+      }
+    }
+    for(int i=1;i<found.size();i++){
+      int pitch=found.get(i)-found.get(i-1);
+      if(pitch<122*unit||pitch>185*unit)return Collections.emptyList();
+    }
+    return found;
+  }
+  Page page(Vision v,int group,List<Stock.Item> items) {
+    return page(v,group,items,690);
+  }
+  Page page(Vision v,int group,List<Stock.Item> items,int bottom) {
+    List<Integer> centers=columns(v);
+    if(centers.isEmpty()){
+      if(bottom==690&&v.unitX()==1f&&v.unitY()==1f)return page(v.pixels,group,items);
+      Page none=new Page();none.valid=false;return none;
+    }
+    boolean classic=centers.size()==6&&v.unitX()==1f&&v.unitY()==1f;
+    for(int c=0;c<centers.size();c++)classic&=Math.abs(centers.get(c)-414-150*c)<=1;
+    if(classic)return page(v.pixels,group,items,6,1280,bottom);
+    // Resample each detected card strip to the same scale as the local art
+    // library. The stride here is storage only, never a tap coordinate.
+    int n=centers.size(),stride=380+n*150;
+    int[] packed=new int[stride*720];
+    for(int c=0;c<n;c++){
+      for(int dx=-61;dx<=61;dx++){
+        int x=centers.get(c)+Math.round(dx*v.unitX());
+        if(x<0||x>=1280)continue;
+        for(int y=111;y<691;y++)
+          packed[y*stride+414+c*150+dx]=v.pixels[1280*v.middleY(y)+x];
+      }
+    }
+    for(int y=121;y<=639;y++)for(int i=0;i<2;i++)
+      packed[y*stride+stride-38+i]=v.pixels[v.middleY(y)*1280+v.rightX(1242+i)];
+    Page result=page(packed,group,items,n,stride,bottom);
+    for(List<Cell> row:result.rows)for(Cell c:row)c.x=centers.get(c.col);
+    return result;
+  }
   Page page(int[] pix, int group, List<Stock.Item> items) {
+    return page(pix,group,items,6,1280,690);
+  }
+  private Page page(int[] pix,int group,List<Stock.Item> items,int columns,int stride,int bottom) {
     Page page = new Page();
-    boolean[][] occupied = new boolean[6][690];
+    boolean[][] occupied = new boolean[columns][690];
     boolean[] band = new boolean[691];
-    for (int y = 113; y < 690; y++)
-      for (int c = 0; c < 6; c++) {
+    for (int y = 113; y < bottom; y++)
+      for (int c = 0; c < columns; c++) {
         int dark = 0;
         for (int x = 360 + c * 150; x < 461 + c * 150; x += 3)
-          if (light(pix[y * 1280 + x]) < 155) dark++;
+          if (light(pix[y * stride + x]) < 155) dark++;
         occupied[c][y] = dark >= 11;
         band[y] |= occupied[c][y];
       }
@@ -131,13 +191,15 @@ final class StockShelf {
         continue;
       }
       if (size > 132) page.valid = false;
-      int cy = (lo + y) / 2;
+      // The equipment selection bar can cover the lower edge of a card.
+      // Its top edge is still visible. Keep the level crop aligned with that edge.
+      int cy = y==bottom && bottom<690 && size<114 ? lo+57 : (lo+y)/2;
       if (last >= 0 && Math.abs(cy - last - 128) > 10) page.valid = false;
       if (first < 0) first = cy;
       last = cy;
       List<Cell> row = new ArrayList<>();
       boolean empty = false;
-      for (int c = 0; c < 6; c++) {
+      for (int c = 0; c < columns; c++) {
         int dark = 0;
         for (int yy = cy - 25; yy < cy + 25; yy++) if (occupied[c][yy]) dark++;
         if (dark < 15) {
@@ -146,7 +208,7 @@ final class StockShelf {
           int outliers = 0;
           for (int yy = cy - 43; yy <= cy + 43; yy += 7)
             for (int x = 359 + c * 150; x < 468 + c * 150; x += 6) {
-              int rgb = pix[yy * 1280 + x], r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+              int rgb = pix[yy * stride + x], r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
               if (Math.min(r, Math.min(g, b)) < 143
                   || Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) > 35) outliers++;
             }
@@ -156,7 +218,7 @@ final class StockShelf {
         }
         if (empty) page.valid = false;
         Cell cell = new Cell(c, cy);
-        int id = match(pix, cell, group);
+        int id = match(pix, cell, group,stride);
         if (id >= 0) {
           int item = refs.get(id).item;
           if (item >= 0) cell.name = items.get(item).name;
@@ -164,13 +226,13 @@ final class StockShelf {
         }
         row.add(cell);
       }
-      if (row.isEmpty() || !page.rows.isEmpty() && page.rows.get(page.rows.size() - 1).size() != 6)
+      if (row.isEmpty() || !page.rows.isEmpty() && page.rows.get(page.rows.size() - 1).size() != columns)
         page.valid = false;
       page.rows.add(row);
     }
     int firstWhite = -1, lastWhite = -1, bright = 0, run = 0;
     for (int y = 121; y <= 639; y++) {
-      int a = pix[y * 1280 + 1242], b = pix[y * 1280 + 1243];
+      int a = pix[y * stride + stride-38], b = pix[y * stride + stride-37];
       run = light(a) >= 228 && light(b) >= 228 ? run + 1 : 0;
       if (run > bright) {
         bright = run;

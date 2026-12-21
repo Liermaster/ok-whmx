@@ -82,7 +82,7 @@ final class GuildAttendance {
       Point title = guildTitle(r);
       if (title == null) return null;
       // Tap the arrow rather than the text in the title strip.
-      return new Point(54, 32);
+      return r.pageBack();
     }, () -> r.homeScreen() && guildTitle(r) == null ? new Point() : null);
   }
 }

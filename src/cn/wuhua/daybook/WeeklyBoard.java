@@ -54,32 +54,34 @@ final class WeeklyBoard {
     List<Ocr.Word> words=r.v.words(Runner.ALL);
     for(Ocr.Word w:words){
       int x=w.box.centerX(),y=w.box.centerY(),k=identify(w.text);
-      if(x<290||x>960||y<264||y>697||k<0)continue;
+      if(x<r.v.leftX(290)||x>r.v.rightX(960)||y<r.v.middleY(264)||y>r.v.middleY(697)||k<0)continue;
       int goal=WeeklyProject.GOAL[k],got=-1;
       for(Ocr.Word a:words){
-        if(a.box.centerX()<1062||Math.abs(a.box.centerY()-y)>19)continue;
+        if(a.box.centerX()<Math.min(r.v.middleX(1062),r.v.rightX(1062))||Math.abs(a.box.centerY()-y)>19)continue;
         got=count(a.text,goal);
         if(got>=0)break;
       }
-      if(got<0)got=count(RoleLabel.at(r.v,1124,y,98,41),goal);
+      if(got<0)got=count(RoleLabel.at(r.v,r.v.rightX(1124),y,98,41),goal);
       if(got>=0)out.put(k,new Row(got,y));
     }
     return out;
   }
   void scroll(boolean down)throws Exception{
     if(!tasks.selected())throw new Exception("周常页面已变化");
-    r.drag(767,down?606:303,766,down?351:664,down?650:275);
+    r.scrollList(tasks::selected,()->r.drag(767,down?606:303,766,down?351:664,down?650:275));
     r.sleep(940);r.shot();
   }
   String signature()throws Exception{
     StringBuilder s=new StringBuilder();
     for(Ocr.Word w:r.v.words(Runner.ALL)){
-      if(w.box.centerX()>302&&w.box.centerX()<911&&w.box.centerY()>269&&w.text.length()>4)s.append(w.text);
+      if(w.box.centerX()>302&&w.box.centerX()<911&&w.box.centerY()>269&&w.text.length()>4)
+        s.append(w.text).append('@').append((w.box.centerY()+10)/20).append('|');
     }
     return s.toString();
   }
   void top()throws Exception{
     tasks.openList();
+    r.progress("周常任务 · 定位列表顶部");
     String prev=signature();
     for(int i=0;i<9;i++){
       scroll(false);
@@ -112,24 +114,43 @@ final class WeeklyBoard {
 
   // Never infer an unfinished task from a missing or partially visible row.
   int locate(int k,boolean enter)throws Exception{
-    top();
-    String prev="";
-    for(int i=0;i<14;i++){
+    for(int pass=0;pass<2;pass++){
+      top();
+      int stationary=0;
+      String prev="";
+      for(int i=0;i<14;i++){
+      r.progress("周常任务 · "+(pass==0?"查找":"重新查找")+WeeklyProject.TASKS[k]+" · 第 "+(i+1)+" 屏");
       Row first=rows().get(k);
       if(first!=null){
         r.sleep(320);r.shot();Row again=rows().get(k);
-        if(again==null||again.n!=first.n||Math.abs(again.y-first.y)>5)throw new Exception("周常进度尚未稳定");
+        if(again==null||again.n!=first.n||Math.abs(again.y-first.y)>5){
+          r.progress("周常任务 · 等待进度稳定");
+          r.sleep(350);r.watch();continue;
+        }
         JSONObject data=cached(r.store,r.p);save(data.put(""+k,again.n));
         int need=WeeklyProject.GOAL[k]-again.n;
         if(enter&&need>0){
-          r.navigate(new Point(1180,again.y));r.sleep(1250);
+          String destination=k==1?"物质交换机":k==3||k==4?"物资库":"器者列表";
+          boolean open=ViewEntry.open(r,"周常前往 · "+WeeklyProject.TASKS[k],
+              new Point(r.v.rightX(1180),again.y),1250,()->{
+                if(!tasks.selected())return null;
+                Row current=rows().get(k);
+                return current!=null&&current.n==again.n?new Point(r.v.rightX(1180),current.y):null;
+              },()->!tasks.selected()&&r.first(new Rect(0,0,359,85),destination)!=null,false);
+          if(!open)throw new Exception("周常 · 未能确认前往「"+destination+"」，未继续操作");
         }
         return need;
       }
       String here=signature();
-      if(!here.isEmpty()&&prev.equals(here))break;
+      stationary=!here.isEmpty()&&prev.equals(here)?stationary+1:0;
+      if(stationary>=2)break;
       prev=here;scroll(true);
+      }
+      if(pass==0)r.log("周常 · 重新从顶部核对"+WeeklyProject.TASKS[k]);
     }
-    throw new Exception("未读到「"+WeeklyProject.TASKS[k]+"」进度");
+    JSONObject data=cached(r.store,r.p);
+    data.remove(""+k);save(data);
+    r.log("周常 · 未读到「"+WeeklyProject.TASKS[k]+"」进度，待复核，不追加操作");
+    return -1;
   }
 }

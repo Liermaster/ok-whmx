@@ -88,7 +88,7 @@ final class PortraitIndex {
       last=now;
       r.progress("核对茶室头像 · "+confirmed.size()+" 位");
       Point from=f.s.pos(819,415),to=f.s.pos(819,294);
-      r.drag(from.x,from.y,to.x,to.y,770);r.sleep(930);r.watch();
+      r.listDrag(()->BattleFavor.cancelAdjustment(r)!=null,from.x,from.y,to.x,to.y,770);r.sleep(930);r.watch();
     }
   }
 }

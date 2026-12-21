@@ -97,12 +97,26 @@ final class GiftShop {
 
     r.openPage("冬谷每日补贴", this::card,
         () -> r.dailyGiftDialog() || shelfSold(card()) ? new Point() : null);
+    ActionWindow waiting=new ActionWindow(r,30000);
+    int retries=0;
     while (true) {
+      waiting.check("免费补贴及价格核对");
       if (r.dailyGiftDialog()) {
         if (dialogSold()) return "跳过 · 今日免费补贴已领";
         Point buy = r.freeGiftButton();
-        if (buy != null) { r.submit(buy); break; }
-        for (Ocr.Word word : r.v.words(new Rect(397, 505, 602, 561)))
+        if (buy != null) {
+          try{
+            r.verifiedSubmit(buy,null,r.v.middle.at(499,533),r.v.middle.at(504,194));
+            break;
+          }catch(FrameGuard.NotSent busy){
+            if(++retries>4)throw busy;
+            r.log("每日免费礼包 · 购买手势未发出，重读每日补贴和免费价格，第 "+retries+" 次");
+            r.sleep(320);
+            r.watch();
+            continue;
+          }
+        }
+        for (Ocr.Word word : r.v.words(r.v.anchored(new Rect(397,505,602,561),640,360)))
           if (word.text.matches(".*[0-9０-９¥￥元].*")) throw new Exception("当前补贴显示付费价格");
       } else if (shelfSold(card())) return "跳过 · 今日免费补贴已领";
       r.watch();
@@ -114,12 +128,12 @@ final class GiftShop {
   void leave() throws Exception {
     r.openPage("退出商亭并返回主页", () -> {
       if (r.rewardVisible()) { r.dismissReward(); return null; }
-      if (r.dailyGiftDialog()) return new Point(1110, 367);
+      if (r.dailyGiftDialog()) return r.v.middle.at(1110,367);
       if (heading() == null) return null;
       Rect home = new Rect(197, 2, 278, 65);
       Point p = r.v.match("stockHome", home);
       if (p == null) p = r.v.match("zhuye", home);
-      return p != null ? p : new Point(54, 32);
+      return p != null ? p : r.pageBack();
     }, () -> r.homeScreen() && heading() == null ? new Point() : null);
   }
 }

@@ -8,16 +8,21 @@ import java.util.List;
 
 final class SweepNotice {
   final Point cancel, proceed;
-  final boolean affinityFull, purchase, shortage;
+  final boolean affinityFull, purchase, shortage,awakening;
 
   private SweepNotice(Point cancel, Point proceed, String message) {
     this.cancel = cancel;
     this.proceed = proceed;
     affinityFull = affinityMessage(message);
+    awakening=awakeningMessage(message);
     shortage = message.contains("活力不足") || message.contains("体力不足");
     purchase = shortage || message.contains("购买") || message.contains("补充活力") || message.contains("补充体力");
   }
 
+  static boolean awakeningMessage(String raw){
+    return raw.replace('煥','焕').replaceAll("[\\s。？?！!，,.、]","")
+        .equals("是否进行焕彰焕彰后将解锁器者心念共鸣");
+  }
   static boolean affinityMessage(String raw) {
     String text =
         MenuText.clean(raw)
@@ -50,7 +55,7 @@ final class SweepNotice {
 
   static Point cancelForHome(Runner r) throws Exception {
     SweepNotice top = read(r);
-    if (top != null) return top.affinityFull || top.purchase ? top.cancel : null;
+    if (top != null) return top.affinityFull || top.purchase || top.awakening ? top.cancel : null;
     if (!r.has("sweepDialog")) return null;
     Point cancel = r.tpl("sweepPreviewNo");
     SweepPreview preview = cancel == null ? null : SweepPreview.locate(r);

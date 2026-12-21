@@ -114,32 +114,23 @@ final class TrialFaces {
     return best<=20 && best+6<=other ? found:null;
   }
 
-  static int column(int i){return 510+110*i;}
-
-  // A fling need not stop on a row boundary. Ignore clipped and faded rows, and
-  // overlap the next scroll so that each portrait is seen without the bottom mask.
-  List<Integer> rows() {
-    List<Integer> rows=new ArrayList<>();
-    int start=0,last=0;
-    for(int y=123;y<=613;y++) {
-      int sum=0;
-      for(int col=0;col<4;col++)for(int dx=-32;dx<=32;dx+=8) {
-        int c=s.color(column(col)+dx,y);
-        sum+=Color.red(c)+Color.green(c)+Color.blue(c);
-      }
-      if(y<613 && sum>34*108) {
-        if(start==0)start=y;
-        last=y;
-      }else if(start!=0 && (y-last>=3 || y==613)){
-        if(last-start>=78 && last-start<99)rows.add((start+last+1)/2);
-        start=0;
-      }
-    }
-    return rows;
+  List<Integer> columns(){
+    TrialGrid grid=s.grid();
+    return grid==null?Collections.emptyList():grid.columns;
+  }
+  List<Integer> rows(){
+    TrialGrid grid=s.grid();
+    return grid==null?Collections.emptyList():grid.rows;
   }
 
-  // The last row can hold fewer than four cards. A black cell is not
-  // an unknown skin. Check content inside the frame, ignoring its border.
+  boolean nearCell(int x,int y){
+    boolean col=false,row=false;
+    for(int ix:columns())if(Math.abs(ix-x)<=4)col=true;
+    for(int iy:rows())if(Math.abs(iy-y)<=4)row=true;
+    return col&&row;
+  }
+
+  // Only a populated slot can be selected.
   boolean occupied(int x,int y) {
     int lit=0;
     for(int j=-32;j<=32;j+=8)for(int i=-32;i<=32;i+=8){
@@ -163,7 +154,11 @@ final class TrialFaces {
   }
 
   String readName() throws Exception {
-    Rect box=v.anchored(new Rect(71,244,300,297),640,360);
+    TrialGrid grid=s.grid();
+    if(grid==null)return null;
+    int shift=grid.first-510;
+    Rect box=v.anchored(new Rect(71+shift,244,300+shift,297),640,360);
+    if(!box.intersect(Vision.ALL))return null;
     StringBuilder label=new StringBuilder();
     for(Ocr.Word w:v.words(box))label.append(w.text);
     String n=lookup(label.toString());
@@ -172,15 +167,15 @@ final class TrialFaces {
     // printed line, trimming the empty gradient at the right of short names.
     int last=0;
     for(int x=81;x<289;x++)for(int y=258;y<=281;y++){
-      int c=s.color(x,y);
+      int c=s.color(x+shift,y);
       if(Color.red(c)>193 && Color.green(c)>186 && Color.blue(c)>163)last=x;
     }
     if(last<104)return null;
-    Rect line=v.anchored(new Rect(74,251,last+5,290),640,360);
+    Rect line=v.anchored(new Rect(74+shift,251,last+5+shift,290),640,360);
     String labelName=lookup(RoleLabel.line(v,line));
     if(labelName!=null)return labelName;
     for(int h:new int[]{14,18}){
-      Rect tight=v.anchored(new Rect(77,269-h,last+3,269+h),640,360);
+      Rect tight=v.anchored(new Rect(77+shift,269-h,last+3+shift,269+h),640,360);
       labelName=lookup(RoleLabel.line(v,tight));
       if(labelName!=null)return labelName;
     }

@@ -27,7 +27,10 @@ final class EventMaps {
           && ed != null
           && ed.equals(st.optString("edition"))) known.add(st.optString("section"));
     }
-    for (Ocr.Word w : EventLayout.rightEntries(overview)) entrances.add(EventLayout.clean(w.text));
+    for (Ocr.Word w : EventLayout.rightEntries(overview)) {
+      String name=EventLayout.clean(w.text);
+      if(overview.vertical.isEmpty()||FrameAnalysis.battleLink(event,name,known))entrances.add(name);
+    }
     for (Ocr.Word w : overview.words) {
       String name = EventLayout.clean(w.text);
       if (!name.equals(event)
@@ -106,13 +109,18 @@ final class EventMaps {
     Set<String> attempted = new HashSet<>();
     List<Ocr.Word> tabs = EventLayout.mapTabs(initial);
     String visibleTab = "";
+    if(!initial.stageLabels().isEmpty()&&tabs.size()==2){
+      int stories=0;String combat="";
+      for(Ocr.Word tab:tabs)if(SeasonSight.STORY.matcher(tab.text).matches())stories++;else combat=tab.text;
+      if(stories==1)visibleTab=combat;
+    }
     for (Ocr.Word tab : tabs)
       for (String name : initial.stageLabels()) if (name.startsWith(tab.text+"·")) visibleTab = tab.text;
     g.currentTab = visibleTab;
     scanStrip(branch, attempted);
     for (Ocr.Word candidate : tabs) {
       String tab = EventLayout.clean(candidate.text);
-      if (tab.equals(visibleTab)) continue;
+      if (tab.equals(visibleTab)||FrameAnalysis.nonCombat(tab)) continue;
       if (!selectTab(branch, tab)) {
         g.pending.add(tab + "分类未确认");
         continue;
@@ -128,7 +136,10 @@ final class EventMaps {
       GameReader.Screen before = g.sample();
       if (!branch.equals(before.title())) throw new Exception("活动分类页面已切换");
       Ocr.Word button = null;
-      for (Ocr.Word w : EventLayout.mapTabs(before)) if (tab.equals(w.text)) button=w;
+      for (Ocr.Word w : EventLayout.mapTabs(before)) if (tab.equals(w.text)) {
+        if(button!=null&&!button.box.equals(w.box))return false;
+        button=w;
+      }
       if (button == null) return false;
       Set<String> previous = before.stageLabels();
       r.touch(GameReader.center(button));
@@ -223,7 +234,7 @@ final class EventMaps {
               }
               GameReader.Screen again = g.sample();
               if (!tip.itemTitle().equals(again.itemTitle())) throw new Exception("掉落物名称未稳定");
-              r.xy(800, 470);
+              r.checkedTouch(r.v.middle.at(800,470));
               r.sleep(190);
             }
           }
@@ -244,8 +255,8 @@ final class EventMaps {
           minY = Math.min(minY, w.box.centerY());
           maxY = Math.max(maxY, w.box.centerY());
         }
-        if (maxY - minY > maxX - minX + 48) r.swipe(675, 400+126*direction, 675, 400-126*direction);
-        else r.swipe(660+158*direction, 402, 660-158*direction, 402);
+        if (maxY - minY > maxX - minX + 48) r.listSwipe(()->branch.equals(new GameReader.Screen(r.v.words(Runner.ALL)).title()),675, 400+126*direction, 675, 400-126*direction);
+        else r.listSwipe(()->branch.equals(new GameReader.Screen(r.v.words(Runner.ALL)).title()),660+158*direction, 402, 660-158*direction, 402);
         r.sleep(250);
       }
     }
@@ -257,7 +268,12 @@ final class EventMaps {
       if (node==null || !branch.equals(page.title())) return page;
       Point hit=cardPoint(node,attempt,r.v);
       if (hit==null) continue;
-      r.touch(hit);
+      long version=r.v.layoutVersion;
+      r.sleep(190);GameReader.Screen second=g.sample();
+      Ocr.Word same=second.node(name);
+      if(!branch.equals(second.title())||same==null)return second;
+      if(version!=r.v.layoutVersion||!ScreenGeometry.close(hit,cardPoint(same,attempt,r.v),6)){page=second;continue;}
+      r.checkedTouch(hit);
       boolean entered=false;
       long until=r.elapsed()+3200;
       int unchanged=0;

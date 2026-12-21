@@ -713,6 +713,7 @@
     "threshold": 0.79
   },
   "quanbuqueren": {
+    "dense": true,
     "threshold": 0.79
   },
   "tiaoguochouka": {
@@ -1013,6 +1014,7 @@
     ]
   },
   "queueNext": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       1120,
@@ -1022,6 +1024,7 @@
     ]
   },
   "queuePrev": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       269,
@@ -1031,6 +1034,7 @@
     ]
   },
   "slotEmpty": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       280,
@@ -1040,6 +1044,7 @@
     ]
   },
   "slotRunning": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       290,
@@ -1049,6 +1054,7 @@
     ]
   },
   "slotReady": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       290,
@@ -1067,6 +1073,7 @@
     ]
   },
   "queuePrevReady": {
+    "dense": true,
     "threshold": 0.8,
     "roi": [
       270,

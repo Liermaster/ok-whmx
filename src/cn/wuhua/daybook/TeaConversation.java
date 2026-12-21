@@ -120,21 +120,85 @@ final class TeaConversation {
     return paper >= 29 && plaque >= 14;
   }
 
+  // Keep dialogue taps away from the answer rail, header, HUD and text.
+  // Rank several spots by observed motion. Every tap still uses FrameGuard.
+  static final class DialogueTap {
+    private static final int[][] sites={{198,314},{144,167},{263,258},{642,284}};
+    private final int[][] samples=new int[sites.length][35];
+    private int avoid=-1,last=-1;
+    private long layout=-1;
+
+    Point choose(Vision v) {
+      if(layout!=v.layoutVersion){avoid=last=-1;layout=v.layoutVersion;}
+      int best=Integer.MAX_VALUE,index=0;
+      for(int i=0;i<sites.length;i++){
+        Point p=v.middle.at(sites[i][0],sites[i][1]);
+        int delta=0,j=0;
+        for(int y=-20;y<=20;y+=10)for(int x=-30;x<=30;x+=10){
+          int a=v.pixels[(p.y+y)*1280+p.x+x],b=samples[i][j];
+          samples[i][j++]=a;
+          delta+=Math.abs((a>>16&255)-(b>>16&255))+Math.abs((a>>8&255)-(b>>8&255))+Math.abs((a&255)-(b&255));
+        }
+        int score=(last<0?0:delta)+(avoid==i?30000:0);
+        if(score<best){best=score;index=i;}
+      }
+      last=index;
+      return v.middle.at(sites[index][0],sites[index][1]);
+    }
+    void blocked(){avoid=last;}
+  }
+
   static boolean atTeaTable(Runner r) throws Exception {
     if (!r.has("teaRoomMark") && r.exact("茶室", HEADER) == null) return false;
     return fullTable(r) || r.v.matchLayout("teaRoomOther", new Rect(995,94,1181,259)) != null;
+  }
+
+  static boolean resultVisible(Runner r)throws Exception{
+    if(r.has("teaDone"))return true;
+    return (r.has("dialogTitle")||r.txt("品茗",HEADER)!=null)
+        && r.first(RESULT,"相谈甚欢次数","饮茶收获","前往感应")!=null;
   }
 
   static boolean fullTable(Runner r) throws Exception {
     return r.has("teaUsedAll") || r.has("teaUsedAllBright");
   }
 
-  static String finish(Runner r, String name, List<String> options, Map<String, List<String>> replies) throws Exception {
+  static void recordGain(Runner r,String name,int points)throws Exception{
+    if(name.isEmpty()||points<=0 || Store.accountKey(r.p).isEmpty())return;
+    r.svc.check(r.token);
+    if(r.store.favor(r.p,name).trim().isEmpty()){
+      // The result shows only a delta. An unscanned character can already
+      // have several levels, so do not manufacture a level-one balance.
+      r.log("喝茶 · "+name+" 好感 +"+points+"，缺少原进度，仅记录本次增加");
+      return;
+    }
+    FavorGain.add(r,"喝茶",name,points);
+  }
+
+  static String finish(Runner r,String name,List<String> options,Map<String,List<String>> replies)throws Exception{
+    return finish(r,name,options,replies,false);
+  }
+
+  // Only the live tea dialogue may offer a free choice. Require two rows
+  // and the same top badge on two separate frames.
+  static Point firstAnswer(List<Point> badges){
+    Point first=null;
+    for(Point p:badges)if(ANSWERS.contains(p.x+38,p.y)&&(first==null||p.y<first.y))first=p;
+    if(first==null)return null;
+    for(Point p:badges)if(ANSWERS.contains(p.x+38,p.y)&&p.y-first.y>36&&Math.abs(p.x-first.x)<32)
+      return new Point(Math.min(1216,first.x+94),first.y);
+    return null;
+  }
+
+  static String finish(Runner r,String name,List<String> options,Map<String,List<String>> replies,
+                       boolean substitute)throws Exception{
+    Point priorAnswer=null;
     String previous = "";
     String tapped = "";
     int answered = 0;
     List<String> allowed = options;
-    int attempts = 0;
+    int attempts = 0,blocked=0;
+    DialogueTap advance=new DialogueTap();
     long next = 0;
     long unreadableSince = 0;
     int lastCount = -1, lastGain = -1, reads = 0;
@@ -145,13 +209,13 @@ final class TeaConversation {
       if (r.has("teaDone") || (!line && r.first(RESULT, "相谈甚欢次数", "饮茶收获", "前往感应") != null)) {
         roomSince = -1; lastKnown = r.elapsed();
         int count = resultCount(r.v);
-        boolean track=!Store.accountKey(r.p).isEmpty()&&!FavorBook.maxed(r.store.favor(r.p,name));
+        boolean track=!name.isEmpty()&&!Store.accountKey(r.p).isEmpty()&&!FavorBook.maxed(r.store.favor(r.p,name));
         int points=0;
         if(track)try{points=gain(r.v);}catch(Exception e){r.svc.check(r.token);}
         reads++;
         if (count >= 0 && count == lastCount && (!track || points>0&&points==lastGain || reads>=5)) {
           if(track){
-            if(points>0&&points==lastGain)FavorGain.add(r,"喝茶",name,points);
+            if(points>0&&points==lastGain)recordGain(r,name,points);
             else r.log("喝茶 · 未确认 "+name+" 的好感增量，保留原记录");
           }
           r.log("喝茶 · 已确认 " + (answered + (tapped.isEmpty() ? 0 : 1))
@@ -191,17 +255,23 @@ final class TeaConversation {
       String state;
       Point button;
       Choice choice = null;
+      if(!choosing)priorAnswer=null;
       if (choosing) {
-        state = "等待核对" + name + "的品茗选项";
+        state = "等待核对" + (name.isEmpty()?"当前器者":name) + "的品茗选项";
         if (!tapped.isEmpty()) choice = readChoice(r.v, badges, Collections.singletonList(tapped));
         if (choice == null) choice = readChoice(r.v, badges, allowed);
+        if(choice==null&&substitute&&!line){
+          Point available=firstAnswer(badges);
+          if(available!=null&&priorAnswer!=null&&Math.abs(available.x-priorAnswer.x)<=5&&
+              Math.abs(available.y-priorAnswer.y)<=5&&(options.isEmpty()||r.elapsed()-unreadableSince>2800))
+            choice=new Choice("当前可选话题",0,available);
+          priorAnswer=available;
+        }else priorAnswer=null;
         button = choice == null ? null : choice.point;
         if (choice != null) state = "选择「" + choice.label + "」";
       } else {
         state = line ? "继续" + name + "的对白" : "点开" + name + "的对白";
-        // The dialogue panel can absorb taps on its text. The central scene also
-        // advances the opening, and stays clear of both the return arrow and the choices.
-        button = new Point(642, 284);
+        button = line ? advance.choose(r.v) : r.v.middle.at(642,284);
       }
       if (!tapped.isEmpty() && ((!choosing && line) || (choice != null && !tapped.equals(choice.label)))) {
         r.log("喝茶 · 已确认第 " + (++answered) + " 次选答「" + tapped + "」");
@@ -220,6 +290,15 @@ final class TeaConversation {
       if (choice != null && attempts >= 5)
         throw new Exception("已核对「" + choice.label + "」，多次点选后仍停在同一题");
       r.navigate(button);
+      if(r.navigationDeferred){
+        if(line&&!choosing)advance.blocked();
+        if(++blocked>=16)throw new Exception("品茗连续多次未能发出手势，已停止重试");
+        r.progress(choosing?"选项变化，重新核对答案":"对白动画中，重新定位");
+        next=r.elapsed()+180;
+        continue;
+      }
+      blocked=0;
+      r.progress(state);
       if (choice != null) {
         tapped = choice.label; attempts++;
         allowed = replies.getOrDefault(tapped, options);
